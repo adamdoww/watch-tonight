@@ -279,7 +279,7 @@ export function BanCircleIcon({
  * Show three others. Phosphor's Shuffle, regular weight, MIT licensed — transcribed from
  * the file Adam downloaded to assets/images/shuffle.svg.
  *
- * Inlined as path data rather than loaded from the .svg, for the same reason MoonMark is:
+ * Inlined as path data rather than loaded from the .svg, for the same reason CouchMark is:
  * react-native-svg cannot import an svg file without adding a Metro transformer, and an
  * inlined path takes `color` directly, so one component serves every place this is used
  * at whatever colour that screen needs.
@@ -294,6 +294,87 @@ export function ShuffleIcon({ size = 24, color = '#fff' }: { size?: number; colo
       <Path
         fill={color}
         d="M237.66,178.34a8,8,0,0,1,0,11.32l-24,24a8,8,0,0,1-11.32-11.32L212.69,192H200.94a72.12,72.12,0,0,1-58.59-30.15l-41.72-58.4A56.1,56.1,0,0,0,55.06,80H32a8,8,0,0,1,0-16H55.06a72.12,72.12,0,0,1,58.59,30.15l41.72,58.4A56.1,56.1,0,0,0,200.94,176h11.75l-10.35-10.34a8,8,0,0,1,11.32-11.32ZM143,107a8,8,0,0,0,11.16-1.86l1.2-1.67A56.1,56.1,0,0,1,200.94,80h11.75L202.34,90.34a8,8,0,0,0,11.32,11.32l24-24a8,8,0,0,0,0-11.32l-24-24a8,8,0,0,0-11.32,11.32L212.69,64H200.94a72.12,72.12,0,0,0-58.59,30.15l-1.2,1.67A8,8,0,0,0,143,107Zm-30,42a8,8,0,0,0-11.16,1.86l-1.2,1.67A56.1,56.1,0,0,1,55.06,176H32a8,8,0,0,0,0,16H55.06a72.12,72.12,0,0,0,58.59-30.15l1.2-1.67A8,8,0,0,0,113,149Z"
+      />
+    </Svg>
+  );
+}
+
+/* ------------------------------------------------------------------------------------
+ * The Profile screen's row glyphs — Phosphor Regular (MIT), supplied by Adam.
+ *
+ * These replaced five hand-drawn versions. Same treatment ShuffleIcon already gets: the
+ * path data is transcribed verbatim and left on PHOSPHOR'S OWN 256 viewBox rather than
+ * rescaled to the 24 the rest of this file uses, because rescaling by 24/256 by hand puts
+ * rounding into every curve for nothing — the component takes a pixel `size` regardless.
+ *
+ * They are filled outlines, not strokes, so they sit at Phosphor's ~1.5-equivalent weight
+ * rather than the 2.2 used above. On this screen that is not a mismatch: every glyph on
+ * the Profile screen is now Phosphor, so the column is internally consistent, and the only
+ * place the two families meet is the tab bar, which is a different surface.
+ *
+ * DO NOT redraw these by hand. The hand-drawn set was rejected.
+ * ---------------------------------------------------------------------------------- */
+
+/** Which country's catalog the app is looking at. Phosphor `globe-hemisphere-west`. */
+export function GlobeIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256">
+      <Path
+        fill={color}
+        d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm88,104a87.62,87.62,0,0,1-6.4,32.94l-44.7-27.49a15.92,15.92,0,0,0-6.24-2.23l-22.82-3.08a16.11,16.11,0,0,0-16,7.86h-8.72l-3.8-7.86a15.91,15.91,0,0,0-11-8.67l-8-1.73L96.14,104h16.71a16.06,16.06,0,0,0,7.73-2l12.25-6.76a16.62,16.62,0,0,0,3-2.14l26.91-24.34A15.93,15.93,0,0,0,166,49.1l-.36-.65A88.11,88.11,0,0,1,216,128ZM143.31,41.34,152,56.9,125.09,81.24,112.85,88H96.14a16,16,0,0,0-13.88,8l-8.73,15.23L63.38,84.19,74.32,58.32a87.87,87.87,0,0,1,69-17ZM40,128a87.53,87.53,0,0,1,8.54-37.8l11.34,30.27a16,16,0,0,0,11.62,10l21.43,4.61L96.74,143a16.09,16.09,0,0,0,14.4,9h1.48l-7.23,16.23a16,16,0,0,0,2.86,17.37l.14.14L128,205.94l-1.94,10A88.11,88.11,0,0,1,40,128Zm102.58,86.78,1.13-5.81a16.09,16.09,0,0,0-4-13.9,1.85,1.85,0,0,1-.14-.14L120,174.74,133.7,144l22.82,3.08,45.72,28.12A88.18,88.18,0,0,1,142.58,214.78Z"
+      />
+    </Svg>
+  );
+}
+
+/**
+ * The services the user pays for. Phosphor `monitor-play`.
+ *
+ * The play triangle inside it is why this one is right and a bare monitor was not: the row
+ * is about streaming, not about hardware.
+ */
+export function ScreenIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256">
+      <Path
+        fill={color}
+        d="M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H208a8,8,0,0,1,8,8Zm-48,48a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224Zm-3.56-110.66-48-32A8,8,0,0,0,104,88v64a8,8,0,0,0,12.44,6.66l48-32a8,8,0,0,0,0-13.32ZM120,137.05V103l25.58,17Z"
+      />
+    </Svg>
+  );
+}
+
+/** Changing the password. Phosphor `lock-key`. */
+export function LockIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256">
+      <Path
+        fill={color}
+        d="M128,112a28,28,0,0,0-8,54.83V184a8,8,0,0,0,16,0V166.83A28,28,0,0,0,128,112Zm0,40a12,12,0,1,1,12-12A12,12,0,0,1,128,152Zm80-72H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"
+      />
+    </Svg>
+  );
+}
+
+/** Signing out. Phosphor `sign-out`. */
+export function SignOutIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256">
+      <Path
+        fill={color}
+        d="M120,216a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V40a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H56V208h56A8,8,0,0,1,120,216Zm109.66-93.66-40-40a8,8,0,0,0-11.32,11.32L204.69,120H112a8,8,0,0,0,0,16h92.69l-26.35,26.34a8,8,0,0,0,11.32,11.32l40-40A8,8,0,0,0,229.66,122.34Z"
+      />
+    </Svg>
+  );
+}
+
+/** Deleting the account. Phosphor `trash-simple`. Only ever drawn in red. */
+export function TrashIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256">
+      <Path
+        fill={color}
+        d="M216,48H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM192,208H64V64H192ZM80,24a8,8,0,0,1,8-8h80a8,8,0,0,1,0,16H88A8,8,0,0,1,80,24Z"
       />
     </Svg>
   );

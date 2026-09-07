@@ -68,6 +68,7 @@
     "catalog:posters": "tsx scripts/check-posters.ts",
     "demo:flow5": "tsx scripts/demo-flow5.ts",
     "verify:flow5": "tsx scripts/verify-flow5.ts",
+    "verify:delete": "tsx scripts/verify-delete.ts",
     "catalog:series": "tsx scripts/fetch-series.ts"
   },
   "private": true

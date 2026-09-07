@@ -17,7 +17,7 @@ import { useAuth } from '@/lib/auth';
 import { setPendingSet, takePendingAnswers } from '@/lib/pending-quiz';
 import { startQuiz } from '@/lib/quiz';
 import { brand, ground } from '@/theme/colors';
-import { MoonMark } from '@/ui/MoonMark';
+import { CouchMark } from '@/ui/CouchMark';
 
 /**
  * The wait between the last question and the three picks — around ten seconds, and the
@@ -165,7 +165,7 @@ export default function LoadingScreen() {
           triangle, so it reads as "something is about to start" rather than as a logo
           parked on a screen.
         */}
-        <MoonMark size={56} color="#FFFFFF" />
+        <CouchMark size={70} color="#FFFFFF" />
 
         <Text
           accessibilityRole="header"

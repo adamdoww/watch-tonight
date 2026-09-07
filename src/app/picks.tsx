@@ -35,7 +35,7 @@ import { clearPending, markPending, suppress } from '@/lib/watching';
 import type { Suggestion } from '@/quiz/session';
 import { brand, ground } from '@/theme/colors';
 import { BanCircleIcon, CheckCircleIcon, CloseIcon, ShuffleIcon } from '@/ui/icons';
-import { MoonMark } from '@/ui/MoonMark';
+import { CouchMark } from '@/ui/CouchMark';
 import { Toast, useToast } from '@/ui/Toast';
 
 /**
@@ -900,7 +900,7 @@ export default function Picks() {
                 only about 60% of its own viewBox; 26 puts the visible crescent at roughly
                 16pt, level with the label rather than dwarfed by it.
               */}
-              <MoonMark size={26} color={brand.onPrimary} />
+              <CouchMark size={32} color={brand.onPrimary} />
               <Text style={styles.watchLabel}>Watch tonight</Text>
             </Pressable>
           ) : null}

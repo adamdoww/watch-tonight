@@ -1,65 +1,647 @@
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { changeCountry, deleteAccount } from '@/lib/account';
 import { useAuth } from '@/lib/auth';
-import { brand } from '@/theme/colors';
+import { countryName } from '@/lib/countries';
+import {
+  addService,
+  currentServices,
+  lookupAuthMethod,
+  removeService,
+  servicesFor,
+  supportedCountries,
+  type Service,
+} from '@/lib/onboarding';
+import { brand, ground } from '@/theme/colors';
+import { CountryPicker } from '@/ui/CountryPicker';
+import { CouchMark } from '@/ui/CouchMark';
+import { ServiceGrid } from '@/ui/ServiceGrid';
+import { TextField } from '@/ui/TextField';
+import { Toast, useToast } from '@/ui/Toast';
+import {
+  ChevronRightIcon,
+  GlobeIcon,
+  LockIcon,
+  ScreenIcon,
+  SignOutIcon,
+  TrashIcon,
+} from '@/ui/icons';
 
 /**
- * Shell only. It carries the unfinished-setup route for now, because that is the alert
- * the tab bar is pointing at — a dot that led nowhere would be worse than no dot.
+ * Built to Adam's reference: Luma's Settings screen, inverted onto this app's ground.
+ *
+ * WHAT THE REFERENCE ACTUALLY IS, and what was kept. Not an iOS Settings list — there are
+ * no grouped cards, no inset panels and no dividers anywhere. Rows float directly on the
+ * ground and are separated by space alone, the labels are far larger than a system list
+ * (19 here against iOS's 17), and the icons are outlined rather than filled. Quiet
+ * sentence-case section headers group them, and the way out sits apart at the bottom under
+ * no header at all, because signing out is not one of the things you came here to change.
+ *
+ * WHAT COULD NOT BE KEPT. The reference is a modal sheet, so it has a grab handle and a
+ * close X. This is a TAB — one of the three in the floating pill — so there is nothing to
+ * close and no sheet to drag. Adding an X would be a button that either does nothing or
+ * throws the user onto a tab they did not ask for.
+ *
+ * THE ONE ADDITION. The reference shows no values on its rows, only chevrons. Country and
+ * Streaming services show theirs, because they are the two settings that decide which
+ * movies this app is allowed to offer — and "Country ›" with nothing beside it means
+ * tapping to find out what it is currently set to.
  */
+
+/** Clearance for the floating tab bar, the same figure Tonight and Library use. */
+const TAB_CLEARANCE = 120;
+
+const PAGE = 20;
+
+/**
+ * How far the first thing on a screen sits from the top.
+ *
+ * THE FLOOR IS THE WHOLE POINT. `useSafeAreaInsets()` reports top = 0 on web, and inside a
+ * native Modal it can report 0 as well, because the modal is its own window and never sees
+ * the provider's measurements. So `insets.top + n` silently collapses to `n` in both places
+ * and the title ends up jammed against the edge — which looks fine on a notched phone in
+ * development and wrong everywhere else.
+ *
+ * Below a notch this returns the floor; on a device it adds a normal nav-bar gap under the
+ * status bar rather than stacking a second one.
+ */
+const topPad = (top: number) => Math.max(top + 16, 40);
+
 export default function Profile() {
   const router = useRouter();
-  const { profile, session, setupComplete, signOut } = useAuth();
+  const insets = useSafeAreaInsets();
+  const { profile, session, setupComplete, refresh, signOut } = useAuth();
+  const { toast, announce } = useToast();
 
+  const userId = session?.user.id ?? null;
+  const email = session?.user.email ?? '';
   const meta = session?.user.user_metadata as { name?: string; full_name?: string } | undefined;
   const name = profile?.name ?? meta?.name ?? meta?.full_name ?? '';
 
+  const [countryCodes, setCountryCodes] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [editingServices, setEditingServices] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  /**
+   * Whether this account signs in with a password at all. A Google account has none, and
+   * offering to change one would open a screen that cannot do anything.
+   */
+  const [hasPassword, setHasPassword] = useState(false);
+  const [serviceCount, setServiceCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    supportedCountries()
+      .then(setCountryCodes)
+      .catch(() => setCountryCodes([]));
+  }, []);
+
+  useEffect(() => {
+    if (!email) return;
+    lookupAuthMethod(email)
+      .then((m) => setHasPassword(m === 'password'))
+      // A failed lookup hides the row rather than showing one that might not work.
+      .catch(() => setHasPassword(false));
+  }, [email]);
+
+  // Re-read on every return to the screen, so the count is right after the sheet closes
+  // and after a country change has pruned it.
+  useEffect(() => {
+    if (!userId) return;
+    currentServices(userId)
+      .then((ids) => setServiceCount(ids.length))
+      .catch(() => setServiceCount(null));
+  }, [userId, editingServices, profile?.country_code]);
+
+  async function onCountry(code: string) {
+    if (!userId || code === profile?.country_code) return;
+    try {
+      const dropped = await changeCountry(userId, code);
+      await refresh();
+      announce(
+        dropped.length === 0
+          ? `Now watching in ${countryName(code)}.`
+          : `Now watching in ${countryName(code)}. ${dropped.join(' and ')} ${
+              dropped.length === 1 ? 'is' : 'are'
+            } not available there, so ${dropped.length === 1 ? 'it has' : 'they have'} been removed.`,
+      );
+    } catch (e) {
+      announce(e instanceof Error ? e.message : 'Could not change your country. Try again.');
+    }
+  }
+
+  const services =
+    serviceCount === null ? '' : serviceCount === 0 ? 'None chosen' : `${serviceCount} chosen`;
+
   return (
     <View style={styles.root}>
-      <View style={styles.body}>
-        <Text style={styles.name}>{name}</Text>
-        <Text style={styles.email}>{session?.user.email}</Text>
+      <StatusBar style="light" />
 
-        {setupComplete ? null : (
-          <Pressable
-            onPress={() => router.push('/birthdate')}
-            accessibilityRole="button"
-            accessibilityLabel="Finish setting up"
-            style={({ pressed }) => [styles.cta, pressed && styles.pressed]}
-          >
-            <Text style={styles.ctaLabel}>Finish setting up</Text>
-          </Pressable>
+      <ScrollView
+        contentContainerStyle={[
+          styles.body,
+          { paddingTop: topPad(insets.top), paddingBottom: insets.bottom + TAB_CLEARANCE },
+        ]}
+      >
+        <Text accessibilityRole="header" style={styles.screenTitle}>
+          Profile
+        </Text>
+
+        {/*
+          The reference's identity block, with a monogram where it has a photograph. There
+          are no avatars anywhere in this app — no upload, no storage bucket — so the
+          alternative was to drop the circle entirely, which collapses the block into two
+          lines of text and loses the shape the rest of the screen hangs off.
+        */}
+        <View style={styles.identity}>
+          <View style={styles.monogram}>
+            <Text style={styles.monogramLetter}>
+              {(name || email || '?').trim().charAt(0).toUpperCase()}
+            </Text>
+          </View>
+          <View style={styles.identityText}>
+            {name ? (
+              <Text style={styles.name} numberOfLines={1}>
+                {name}
+              </Text>
+            ) : null}
+            <Text style={styles.email} numberOfLines={1}>
+              {email}
+            </Text>
+          </View>
+        </View>
+
+        {profile ? (
+          <>
+            <SectionHeader>Your setup</SectionHeader>
+            <Row
+              icon={<GlobeIcon size={25} color={ICON} />}
+              label="Country"
+              value={countryName(profile.country_code)}
+              onPress={() => setPicking(true)}
+            />
+            <Row
+              icon={<ScreenIcon size={25} color={ICON} />}
+              label="Streaming services"
+              value={services}
+              /* The only value on the screen that is ever red: it is the one setting the
+                 app cannot work without, and this row is also the fix for it. */
+              valueTone={setupComplete ? 'quiet' : 'alert'}
+              onPress={() => setEditingServices(true)}
+            />
+          </>
+        ) : (
+          <>
+            <SectionHeader>Your setup</SectionHeader>
+            <Row
+              icon={<GlobeIcon size={25} color={ICON} />}
+              label="Finish setting up"
+              onPress={() => router.push('/birthdate')}
+            />
+          </>
         )}
 
-        <Pressable
-          onPress={() => void signOut()}
-          accessibilityRole="button"
-          accessibilityLabel="Sign out"
-          style={({ pressed }) => [styles.signOut, pressed && styles.pressed]}
-        >
-          <Text style={styles.signOutLabel}>Sign out</Text>
-        </Pressable>
-      </View>
+        {hasPassword ? (
+          <>
+            <SectionHeader>Account</SectionHeader>
+            <Row
+              icon={<LockIcon size={25} color={ICON} />}
+              label="Change password"
+              onPress={() => router.push('/change-password')}
+            />
+          </>
+        ) : null}
+
+        {/*
+          Apart, under no header, exactly as the reference leaves Sign Out. Neither takes a
+          chevron: a chevron promises another screen, and these are things that happen.
+        */}
+        <View style={styles.exit}>
+          <Row
+            icon={<SignOutIcon size={25} color={ICON} />}
+            label="Sign out"
+            chevron={false}
+            onPress={() => void signOut()}
+          />
+          <Row
+            icon={<TrashIcon size={25} color={brand.primary} />}
+            label="Delete account"
+            tone="destructive"
+            chevron={false}
+            onPress={() => setConfirmingDelete(true)}
+          />
+        </View>
+
+        <View style={styles.footer}>
+          <CouchMark size={32} color="rgba(255,255,255,0.22)" />
+          <Text style={styles.version}>
+            Version {Constants.expoConfig?.version ?? '1.0.0'}
+          </Text>
+        </View>
+      </ScrollView>
+
+      <CountryPicker
+        visible={picking}
+        codes={countryCodes}
+        selected={profile?.country_code ?? null}
+        onSelect={(code) => void onCountry(code)}
+        onClose={() => setPicking(false)}
+      />
+
+      <ServicesSheet
+        visible={editingServices}
+        userId={userId}
+        countryCode={profile?.country_code ?? null}
+        onClose={() => {
+          setEditingServices(false);
+          void refresh();
+        }}
+      />
+
+      <DeleteAccountSheet
+        visible={confirmingDelete}
+        onClose={() => setConfirmingDelete(false)}
+      />
+
+      <Toast toast={toast} bottom={insets.bottom + 96} gutter={PAGE} />
     </View>
   );
 }
 
+const ICON = 'rgba(255,255,255,0.78)';
+
+function SectionHeader({ children }: { children: ReactNode }) {
+  return (
+    <Text accessibilityRole="header" style={styles.sectionHeader}>
+      {children}
+    </Text>
+  );
+}
+
+/**
+ * One settings row: outlined glyph, label, and either a value plus a chevron or nothing.
+ *
+ * The chevron is drawn only when the row leads somewhere. The reference makes the same
+ * distinction — its external links carry an arrow-out rather than a chevron, and Sign Out
+ * carries neither — and it is worth keeping, because it is the only thing on the row that
+ * says what tapping it will do.
+ */
+function Row({
+  icon,
+  label,
+  value,
+  valueTone = 'quiet',
+  tone = 'normal',
+  chevron = true,
+  onPress,
+}: {
+  icon: ReactNode;
+  label: string;
+  value?: string;
+  valueTone?: 'quiet' | 'alert';
+  tone?: 'normal' | 'destructive';
+  /** Whether the row leads to another screen. False for actions that happen in place. */
+  chevron?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={value ? `${label}, ${value}` : label}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
+      <View style={styles.rowIcon}>{icon}</View>
+      {/* Single-line, both of them. "Streaming services" is long enough to wrap on a narrow
+          viewport, and a row that reflows to two lines breaks the rhythm of the whole
+          column. Ellipsising is the cleaner failure, and the value never gives up space. */}
+      <Text
+        numberOfLines={1}
+        style={[styles.rowLabel, tone === 'destructive' && styles.rowLabelDestructive]}
+      >
+        {label}
+      </Text>
+      {value ? (
+        <Text
+          numberOfLines={1}
+          style={[styles.rowValue, valueTone === 'alert' && styles.rowValueAlert]}
+        >
+          {value}
+        </Text>
+      ) : null}
+      {chevron ? <ChevronRightIcon size={20} color="rgba(255,255,255,0.3)" /> : null}
+    </Pressable>
+  );
+}
+
+/**
+ * Editing the services, in the grid onboarding already uses. Writes land as tiles are
+ * tapped, exactly as they do there, so closing the sheet is not a save and there is
+ * nothing to lose by dismissing it.
+ */
+function ServicesSheet({
+  visible,
+  userId,
+  countryCode,
+  onClose,
+}: {
+  visible: boolean;
+  userId: string | null;
+  countryCode: string | null;
+  onClose: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const [services, setServices] = useState<Service[]>([]);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible || !userId || !countryCode) return;
+    Promise.all([servicesFor(countryCode), currentServices(userId)])
+      .then(([list, mine]) => {
+        setServices(list);
+        setChosen(new Set(mine));
+      })
+      .catch((e: unknown) =>
+        setError(e instanceof Error ? e.message : 'Could not load streaming services.'),
+      );
+  }, [visible, userId, countryCode]);
+
+  async function toggle(id: string) {
+    if (!userId) return;
+    const next = new Set(chosen);
+    const removing = next.has(id);
+    if (removing) next.delete(id);
+    else next.add(id);
+    setChosen(next);
+    setError(null);
+    try {
+      if (removing) await removeService(userId, id);
+      else await addService(userId, id);
+    } catch (e) {
+      setChosen(chosen);
+      setError(e instanceof Error ? e.message : 'Could not save that. Try again.');
+    }
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={[styles.sheetRoot, { paddingTop: topPad(insets.top) }]}>
+        <View style={styles.sheetHeader}>
+          <Text accessibilityRole="header" style={styles.sheetTitle}>
+            Which of these do you pay for?
+          </Text>
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Done"
+            hitSlop={16}
+            style={({ pressed }) => [styles.done, pressed && styles.pressed]}
+          >
+            <Text style={styles.doneLabel}>Done</Text>
+          </Pressable>
+        </View>
+
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+          <ServiceGrid services={services} chosen={chosen} onToggle={(id) => void toggle(id)} />
+          {error ? (
+            <Text accessibilityLiveRegion="polite" style={styles.sheetError}>
+              {error}
+            </Text>
+          ) : null}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+/**
+ * The word that has to be typed.
+ *
+ * ⚠ CAPS ARE DELIBERATE AND ADAM ASKED FOR THEM — 2026-09-07. This is the one deliberate
+ * exception to the no-all-caps rule in CLAUDE.md, in the same way the quiz's emoji are the
+ * exception to no-emoji. Do NOT "fix" it back to sentence case.
+ *
+ * The match is EXACT — capitals included — because a confirmation that quietly accepts
+ * "delete" is not asking for the thing it printed. The field is set to auto-capitalise so
+ * a phone keyboard produces the right case without the user fighting it; on web it costs
+ * a held shift, which is the friction this control exists to add.
+ */
+const CONFIRM_WORD = 'DELETE';
+
+/**
+ * Deleting the account, behind a typed confirmation.
+ *
+ * WHY TYPING AND NOT A PASSWORD. Re-entering a password is the stronger proof, and it is
+ * impossible for a Google account without building a whole re-authentication hop first —
+ * so it would be a different flow per provider for the one action that must never be
+ * provider-specific. Typing the word is uniform, and it is friction that a mis-tap cannot
+ * produce.
+ *
+ * There is no navigation on success. Clearing the local session flips the provider to
+ * signed-out and the root gate routes to welcome on its own; steering manually here would
+ * race it.
+ */
+function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // EXACT, case and all. Adam's call: if the screen asks for DELETE then "delete" is not
+  // it, and the capitals are part of the friction rather than decoration on the label.
+  const ready = typed.trim() === CONFIRM_WORD && !busy;
+
+  function close() {
+    setTyped('');
+    setError(null);
+    onClose();
+  }
+
+  async function onDelete() {
+    if (!ready) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await deleteAccount();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not delete your account. Try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
+      <View style={styles.scrim}>
+        <View style={[styles.panel, { paddingBottom: insets.bottom + 20 }]}>
+          <Text accessibilityRole="header" style={styles.panelTitle}>
+            Delete your account?
+          </Text>
+          <Text style={styles.panelBody}>
+            This removes your profile, your library, and everything the app has learned
+            about what you like. It cannot be undone.
+          </Text>
+
+          <Text style={styles.panelLabel}>Type {CONFIRM_WORD} to confirm</Text>
+          <TextField
+            value={typed}
+            onChangeText={setTyped}
+            accessibilityLabel={`Type ${CONFIRM_WORD} to confirm`}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            editable={!busy}
+          />
+
+          {error ? (
+            <Text accessibilityLiveRegion="polite" style={styles.panelError}>
+              {error}
+            </Text>
+          ) : null}
+
+          <Pressable
+            onPress={() => void onDelete()}
+            disabled={!ready}
+            accessibilityRole="button"
+            accessibilityLabel="Delete account"
+            accessibilityState={{ disabled: !ready }}
+            style={({ pressed }) => [
+              styles.destructive,
+              !ready && styles.destructiveOff,
+              pressed && ready && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.destructiveLabel, !ready && styles.destructiveLabelOff]}>
+              {busy ? 'Deleting' : 'Delete account'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={close}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel"
+            style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
+          >
+            <Text style={styles.cancelLabel}>Cancel</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000' },
-  body: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 24 },
-  name: { color: '#fff', fontSize: 24, fontWeight: '700' },
-  email: { color: 'rgba(255,255,255,0.5)', fontSize: 14, marginBottom: 18 },
-  cta: {
-    height: 50,
-    paddingHorizontal: 34,
-    borderRadius: 25,
-    backgroundColor: brand.primary,
+  root: { flex: 1, backgroundColor: ground },
+  body: { paddingHorizontal: PAGE },
+
+  screenTitle: {
+    color: '#fff',
+    fontSize: 17,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: 26,
+  },
+
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 12 },
+  monogram: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#242424',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ctaLabel: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  signOut: { paddingVertical: 14, paddingHorizontal: 20 },
-  signOutLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 15, fontWeight: '600' },
+  monogramLetter: { color: '#fff', fontSize: 23, fontWeight: '600' },
+  identityText: { flex: 1 },
+  name: { color: '#fff', fontSize: 25, fontWeight: '700', letterSpacing: -0.4 },
+  email: { color: 'rgba(255,255,255,0.42)', fontSize: 15, marginTop: 2 },
+
+  // The reference's rhythm: a lot of air above a section header, very little below it,
+  // so the header belongs to the rows under it rather than floating between two groups.
+  sectionHeader: {
+    color: 'rgba(255,255,255,0.42)',
+    fontSize: 13.5,
+    fontWeight: '600',
+    marginTop: 34,
+    marginBottom: 2,
+  },
+
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 48,
+    // Pulled out to the page edge so the pressed state reads as a full-width row rather
+    // than a floating block, while the icon still starts on the 20pt gutter.
+    marginHorizontal: -PAGE,
+    paddingHorizontal: PAGE,
+    gap: 15,
+  },
+  rowPressed: { backgroundColor: 'rgba(255,255,255,0.06)' },
+  rowIcon: { width: 25, alignItems: 'center' },
+  rowLabel: { flex: 1, color: '#fff', fontSize: 19, fontWeight: '600', letterSpacing: -0.2 },
+  rowLabelDestructive: { color: brand.primary },
+  rowValue: { flexShrink: 0, color: 'rgba(255,255,255,0.42)', fontSize: 15.5, fontWeight: '500' },
+  rowValueAlert: { color: brand.primary },
+
+  exit: { marginTop: 40 },
+
+  footer: { alignItems: 'center', marginTop: 52, gap: 8 },
+  version: { color: 'rgba(255,255,255,0.28)', fontSize: 12.5, fontWeight: '500' },
+
+  // ---- the services sheet ----
+  sheetRoot: { flex: 1, backgroundColor: ground, paddingHorizontal: PAGE },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 16,
+    paddingBottom: 14,
+  },
+  sheetTitle: { flex: 1, color: '#fff', fontSize: 24, fontWeight: '600', letterSpacing: -0.3 },
+  done: { paddingVertical: 4, paddingLeft: 8 },
+  doneLabel: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  sheetError: { color: '#F0836F', fontSize: 13.5, marginTop: 6 },
+
+  // ---- the delete confirmation ----
+  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  panel: {
+    backgroundColor: '#1A1A1A',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: PAGE,
+    paddingTop: 26,
+  },
+  panelTitle: { color: '#fff', fontSize: 24, fontWeight: '700', letterSpacing: -0.4 },
+  panelBody: {
+    color: 'rgba(255,255,255,0.62)',
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 10,
+    marginBottom: 22,
+  },
+  panelLabel: {
+    color: 'rgba(255,255,255,0.42)',
+    fontSize: 13.5,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  panelError: { color: '#F0836F', fontSize: 13.5, marginTop: 10 },
+  destructive: {
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: brand.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 22,
+  },
+  destructiveOff: { backgroundColor: '#3A2022' },
+  destructiveLabel: { color: brand.onPrimary, fontSize: 16, fontWeight: '700' },
+  destructiveLabelOff: { color: 'rgba(255,255,255,0.35)' },
+  cancel: { alignSelf: 'center', paddingVertical: 14, paddingHorizontal: 24, marginTop: 4 },
+  cancelLabel: { color: 'rgba(255,255,255,0.62)', fontSize: 15, fontWeight: '600' },
   pressed: { opacity: 0.75 },
 });

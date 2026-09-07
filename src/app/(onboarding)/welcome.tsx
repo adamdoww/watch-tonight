@@ -10,7 +10,7 @@ import { isGoogleEnabled, signInWithGoogle } from '@/lib/google';
 import { brand } from '@/theme/colors';
 import { AppleMark } from '@/ui/AppleMark';
 import { GoogleMark } from '@/ui/GoogleMark';
-import { MoonMark } from '@/ui/MoonMark';
+import { CouchMark } from '@/ui/CouchMark';
 import { ProgressiveBlur } from '@/ui/ProgressiveBlur';
 
 /**
@@ -72,7 +72,7 @@ export default function Welcome() {
       />
 
       <View style={[styles.stack, { paddingBottom: insets.bottom + 28 }]}>
-        <MoonMark size={104} color="#fff" />
+        <CouchMark size={128} color="#fff" />
 
         <Text accessibilityRole="header" style={styles.tagline}>
           Stop scrolling.{'\n'}Watch Tonight.

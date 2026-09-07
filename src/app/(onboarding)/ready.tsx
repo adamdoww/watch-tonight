@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { countTonight } from '@/lib/onboarding';
 import { brand } from '@/theme/colors';
-import { MoonMark } from '@/ui/MoonMark';
+import { CouchMark } from '@/ui/CouchMark';
 
 /**
  * The payoff. Onboarding asked for five things; this is the one screen that answers with
@@ -104,19 +104,31 @@ export default function Ready() {
     <View style={styles.root}>
       <StatusBar style="light" />
 
-      {/* The mark at poster scale, bleeding off the edges — the ground, not decoration. */}
+      {/*
+        The mark at poster scale, bleeding off the edges — the ground, not decoration.
+
+        ⚠ THE MARKS ARE WHOLE NOW, and the bleed is gone. This screen was built around the
+        old square crescent, which could be cropped into a corner at poster scale and still
+        read as a shape. The couch cannot: it is 1.72:1 AND it is drawn as two separate
+        pieces — the back panel and the base — so any crop that takes one of them leaves
+        the other floating as an unrelated white rectangle. Cropped versions were tried at
+        both corner and side bleeds and both read as debris.
+
+        This keeps the intent (large, quiet, behind everything) with the one change the new
+        shape forces. It wants Adam's eye — the treatment was designed for a different mark.
+      */}
       <View style={styles.watermark} pointerEvents="none">
-        <View style={[styles.wmItem, { top: -120, left: -140 }]}>
-          <MoonMark size={340} color="rgba(255,255,255,0.10)" />
+        <View style={[styles.wmItem, { top: 58, left: 10 }]}>
+          <CouchMark size={300} color="rgba(255,255,255,0.10)" />
         </View>
-        <View style={[styles.wmItem, { bottom: -160, right: -150 }]}>
-          <MoonMark size={420} color="rgba(255,255,255,0.08)" />
+        <View style={[styles.wmItem, { bottom: 96, right: 10 }]}>
+          <CouchMark size={300} color="rgba(255,255,255,0.08)" />
         </View>
       </View>
 
       <View style={styles.centre}>
         <Animated.View style={markStyle}>
-          <MoonMark size={68} color="#FFFFFF" />
+          <CouchMark size={84} color="#FFFFFF" />
         </Animated.View>
 
         {/*

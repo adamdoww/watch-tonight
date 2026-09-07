@@ -47,7 +47,12 @@ export function CountryPicker({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent={false}>
-      <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
+      {/*
+        A floor, not just the inset: this lives inside a Modal, which is its own window and
+        so never sees the safe-area provider's measurements — `insets.top` is 0 in here on
+        web and can be 0 on a device too, leaving the title against the screen edge.
+      */}
+      <View style={[styles.root, { paddingTop: Math.max(insets.top + 16, 40) }]}>
         <View style={styles.header}>
           <Text style={styles.title}>Choose your country</Text>
           <Pressable

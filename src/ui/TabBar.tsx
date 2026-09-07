@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { brand } from '@/theme/colors';
 import { LibraryIcon, ProfileIcon } from './icons';
-import { MoonMark } from './MoonMark';
+import { CouchMark } from './CouchMark';
 
 /**
  * A floating pill rather than an edge-to-edge bar, so the screen behind it keeps running
@@ -70,7 +70,7 @@ function TabIcon({ name, focused }: { name: string; focused: boolean }) {
   const color = focused ? '#fff' : 'rgba(255,255,255,0.6)';
   if (name === 'library') return <LibraryIcon size={28} color={color} />;
   if (name === 'profile') return <ProfileIcon size={28} color={color} />;
-  return <MoonMark size={28} color={color} />;
+  return <CouchMark size={34} color={color} />;
 }
 
 const styles = StyleSheet.create({

@@ -58,7 +58,9 @@ export function FormStep({
     <View style={styles.root}>
       <StatusBar style="light" />
 
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+      {/* A floor rather than the bare inset — insets.top is 0 on web, which put this
+          header hard against the top edge. See the same note in CountryPicker. */}
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + 16, 40) }]}>
         {dismissTo ? (
           <Pressable
             onPress={() => router.replace(dismissTo)}

@@ -58,7 +58,7 @@ const EMOJI: Record<string, string> = {
  * The pace scale: one, two, three play triangles.
  *
  * Everybody already reads them as speed, and it is the app's own glyph — the same
- * triangle sits inside MoonMark — so the quiz is drawn from the logo rather than
+ * triangle sits inside CouchMark — so the quiz is drawn from the logo rather than
  * introducing a new shape. Stroked as well as filled with a round join, which is what
  * gives the corners the same softness the mark has.
  */
