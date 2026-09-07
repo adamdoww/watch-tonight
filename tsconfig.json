@@ -1,6 +1,12 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
+    // src/quiz/* is imported BOTH by the app (Metro) and by the quiz Edge Function
+    // (Deno). Deno will not resolve an extensionless relative import, and the one
+    // Deno flag that relaxes that ("sloppy-imports") stops working as soon as the
+    // same deno.json also carries an import map — which the function needs for its
+    // npm specifiers. Writing the extensions explicitly satisfies both resolvers.
+    "allowImportingTsExtensions": true,
     "strict": true,
     "paths": {
       "@/*": [
@@ -16,5 +22,8 @@
     "**/*.tsx",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
+  ],
+  "exclude": [
+    "supabase/functions"
   ]
 }

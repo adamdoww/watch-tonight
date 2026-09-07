@@ -1,9 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { pickMovies, pickSimilar, type Candidate, type Pick } from './pick';
-import type { QuizAnswers } from './questions';
-import { toSignals, toSimilarSignals } from './scoring';
+import { pickMovies, pickSimilar, type Candidate, type Pick } from './pick.ts';
+import type { QuizAnswers } from './questions.ts';
+import { toSignals, toSimilarSignals } from './scoring.ts';
 
 const SHOWN = 3; // suggestions per set, per spec
 const PICKS_PER_CALL = 9; // one AI call covers the first set plus two refreshes
@@ -117,10 +117,14 @@ export async function refreshQuiz(args: {
 }): Promise<QuizSet> {
   const { db, userId, sessionId } = args;
 
+  // Scoped to the owner, not just the id. RLS covers this for a user-scoped client, but
+  // the Edge Function calls in with the service role and takes the session id from the
+  // request body — without this, any signed-in user could refresh anyone else's session.
   const { data: session, error } = await db
     .from('quiz_session')
     .select('id, answers, picks, served_count, eligible_count')
     .eq('id', sessionId)
+    .eq('user_id', userId)
     .single();
   if (error) throw new Error(`loading quiz_session: ${error.message}`);
 
@@ -175,9 +179,9 @@ export async function refreshQuiz(args: {
 }
 
 /**
- * Flow 2: "find me a film like this one".
+ * Flow 2: "find me a movie like this one".
  *
- * Spec rule enforced here: this runs only on a film in `watched` state. A pending film
+ * Spec rule enforced here: this runs only on a movie in `watched` state. A pending movie
  * is one they haven't confirmed watching yet, so they can't say what they liked about it.
  */
 export async function startMovieQuiz(args: {
@@ -197,7 +201,7 @@ export async function startMovieQuiz(args: {
     .maybeSingle();
   if (state?.state !== 'watched') {
     throw new Error(
-      `"Find one like this" only works on films you've watched (this one is ${state?.state ?? 'not in your library'}).`,
+      `"Find one like this" only works on movies you've watched (this one is ${state?.state ?? 'not in your library'}).`,
     );
   }
 

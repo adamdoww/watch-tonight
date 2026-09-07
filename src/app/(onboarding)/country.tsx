@@ -1,0 +1,95 @@
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+
+import { useAuth } from '@/lib/auth';
+import { countryName } from '@/lib/countries';
+import { createProfile, supportedCountries } from '@/lib/onboarding';
+import { useSetup } from '@/lib/setup';
+import { CountryPicker } from '@/ui/CountryPicker';
+import { Flag } from '@/ui/Flag';
+import { FormStep } from '@/ui/FormStep';
+import { SelectField } from '@/ui/SelectField';
+
+/**
+ * Writes the profile row, carrying the date of birth collected on the previous screen.
+ *
+ * Country is asked before services because it decides which services exist at all,
+ * and it is the column every availability query filters on. The list comes from
+ * country_service, so a new country appears here the moment its catalog is populated.
+ *
+ */
+export default function CountryScreen() {
+  const router = useRouter();
+  const { session, refresh } = useAuth();
+  const { birthDate } = useSetup();
+
+  const [codes, setCodes] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    supportedCountries()
+      .then((list) => {
+        setCodes(list);
+        // Nothing to choose while there is only one catalog.
+        if (list.length === 1) setSelected(list[0]);
+      })
+      .catch((e: unknown) =>
+        setError(e instanceof Error ? e.message : 'Could not load countries.'),
+      );
+  }, []);
+
+  async function onNext() {
+    if (!session || !selected) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const meta = session.user.user_metadata as { name?: string; full_name?: string };
+      await createProfile({
+        userId: session.user.id,
+        name: meta.name ?? meta.full_name ?? (session.user.email ?? '').split('@')[0],
+        email: session.user.email ?? '',
+        countryCode: selected,
+        birthDate,
+      });
+      await refresh();
+      router.replace('/services');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save your country. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <FormStep
+        title="About you"
+        question="Where do you watch?"
+        helper="Streaming catalogues differ by country, so this decides what we can offer you."
+        backTo="/birthdate"
+        error={error}
+        nextDisabled={!selected || busy}
+        onNext={onNext}
+      >
+        <SelectField
+          accessibilityLabel="Country"
+          placeholder="Select a country"
+          value={selected ? countryName(selected) : undefined}
+          leading={selected ? <Flag code={selected} width={26} /> : undefined}
+          onPress={() => setPicking(true)}
+        />
+      </FormStep>
+
+      <CountryPicker
+        visible={picking}
+        codes={codes}
+        selected={selected}
+        onSelect={setSelected}
+        onClose={() => setPicking(false)}
+      />
+    </>
+  );
+}

@@ -1,9 +1,20 @@
 /**
- * Main quiz. 6 questions, per the spec's 5-7 range.
+ * Main quiz. Five questions, Adam's own, in the order they are asked.
  *
- * Hard rule from the spec: no question may require film knowledge. Nothing about
- * lighting, camera work, or plot construction. Every question here is about how the
- * user feels or what their evening looks like — things they can answer instantly.
+ * Every one of these was measured in scripts/quiz-lab.ts before it got here, and a sixth
+ * was cut for failing: "where does it take you — somewhere real or not" moved the picks
+ * to the WRONG movies, filing Lord of the Rings under "could really happen".
+ *
+ * Two rules the set follows, both Adam's:
+ *   - Questions ask what the user WANTS, never what their circumstances are. Who is in
+ *     the room and how long they have are facts about the night, not desires. A hard no
+ *     covers the first; "nothing long" covers the second, opt-in, for the people it
+ *     actually binds.
+ *   - No question may require movie knowledge, and nothing about how a movie was made.
+ *
+ * Order is a deliberate arc: open on the imaginative one, put the constraints in the
+ * middle, and end on the risk dial — the last tap before the picks appear is the one
+ * that gives the user permission to be surprised.
  *
  * Answers produce SCORING SIGNALS, never filters. See scoring.ts for why that matters.
  */
@@ -16,67 +27,99 @@ export type QuizQuestion = {
   options: QuizOption[];
 };
 
+/**
+ * Answers that contradict each other. Asking to cry and then ruling out sad leaves the
+ * app nothing coherent to return — measured before the block existed, that pairing still
+ * served Grave of the Fireflies, the most devastating film in the catalog.
+ *
+ * Blocked in the UI rather than resolved in the scoring, Adam's call 2026-09-06: whichever
+ * side won, the picks would satisfy only half of what was asked. The quiz reuses the
+ * dimming it already has for "I'm up for anything".
+ *
+ * Keyed by want answer -> the hard no's it rules out.
+ */
+export const CONTRADICTS: Record<string, string[]> = {
+  cry: ['sad'],
+  scare: ['scary'],
+};
+
 export const MAIN_QUIZ: QuizQuestion[] = [
   {
-    id: 'mood',
-    prompt: 'What do you want tonight to feel like?',
+    id: 'want',
+    prompt: "What do you want from tonight's movie?",
     options: [
-      { id: 'light', label: 'Light and easy' },
-      { id: 'gripping', label: 'Gripping — keep me on edge' },
-      { id: 'moving', label: 'Something that gets me in the feelings' },
-      { id: 'big', label: 'Big and fun' },
-      { id: 'curious', label: 'Teach me something' },
+      { id: 'edge', label: 'To put me on the edge of my seat' },
+      { id: 'adventure', label: 'To take me on an adventure' },
+      { id: 'laugh', label: 'To make me laugh my ass off' },
+      { id: 'smile', label: 'To give me a smile' },
+      { id: 'cry', label: 'To make me cry' },
+      { id: 'scare', label: 'To scare the hell out of me' },
+      { id: 'mindblown', label: 'To blow my mind' },
+      { id: 'getaway', label: 'To watch someone get away with it' },
+      { id: 'love', label: 'To make me fall in love' },
     ],
   },
   {
-    id: 'energy',
-    prompt: 'How much brain power have you got right now?',
+    id: 'pace',
+    prompt: 'What pace do you want?',
     options: [
-      { id: 'low', label: "Not much — don't make me think" },
-      { id: 'medium', label: 'Normal' },
-      { id: 'high', label: 'Plenty — give me something to chew on' },
+      { id: 'slow', label: 'Let it take its time' },
+      { id: 'steady', label: 'Keep it moving' },
+      { id: 'relentless', label: 'Non-stop' },
     ],
   },
   {
-    id: 'time',
-    prompt: 'How long have you got?',
+    id: 'attention',
+    prompt: 'How much would you like to pay attention tonight?',
     options: [
-      { id: 'short', label: 'Under an hour and a half' },
-      { id: 'standard', label: 'A couple of hours' },
-      { id: 'any', label: 'However long it takes' },
-    ],
-  },
-  {
-    id: 'company',
-    prompt: "Who's watching?",
-    options: [
-      { id: 'alone', label: 'Just me' },
-      { id: 'partner', label: 'Me and one other' },
-      { id: 'friends', label: 'A group of us' },
-      { id: 'family', label: 'Family, kids around' },
-    ],
-  },
-  {
-    id: 'era',
-    prompt: 'How new do you want it?',
-    options: [
-      { id: 'recent', label: 'Last few years' },
-      { id: 'modern', label: 'This century is fine' },
-      { id: 'any', label: "Age doesn't matter" },
+      { id: 'little', label: 'Not much' },
+      { id: 'lot', label: "I'm locked in" },
     ],
   },
   {
     id: 'avoid',
-    prompt: "Anything you're not in the mood for?",
+    prompt: "Any hard no's tonight?",
     multi: true,
     options: [
-      { id: 'scary', label: 'Anything scary' },
-      { id: 'heavy', label: 'Anything sad or heavy' },
-      { id: 'slow', label: 'Anything slow' },
-      { id: 'nothing', label: "Nothing's off limits" },
+      { id: 'scary', label: 'Nothing scary' },
+      { id: 'sad', label: 'Nothing sad' },
+      { id: 'gory', label: 'Nothing gory' },
+      { id: 'long', label: 'Nothing long' },
+      { id: 'animated', label: 'Nothing animated' },
+      { id: 'musical', label: 'No musicals' },
+      { id: 'anything', label: "I'm up for anything" },
+    ],
+  },
+  {
+    // Was "How much of a risk do you want to take?" with three options. Adam cut it to
+    // two and reframed it, for three reasons, all correct:
+    //   - "Surprise me" and "Show me something I've never heard of" were the same answer.
+    //   - "Risk" frames the app's own recommendation as a gamble, in the last question
+    //     before the picks appear. Wrong word in the worst place.
+    //   - What is left is a FAMILIARITY axis, which maps straight onto movie.fame — so
+    //     this question asks about something the catalog actually knows.
+    //
+    // Both answers are the same length and voice, so neither reads as the cautious
+    // option and the other as the reckless one.
+    //
+    // The question stays in the SECOND person. Every question here asks what the user
+    // wants; none of them give the app an "I". An earlier draft was "How do you want me
+    // to play this?", which read well against the answers and introduced a narrator that
+    // exists nowhere else in the quiz.
+    id: 'approach',
+    prompt: 'What kind of pick do you want tonight?',
+    options: [
+      { id: 'safe', label: 'Play it safe' },
+      { id: 'surprise', label: 'Surprise me' },
     ],
   },
 ];
+
+/** Ticking this clears every other hard no, and vice versa. */
+export const AVOID_NONE = 'anything';
+
+/** "Nothing long" in minutes. Adam's number. Touches 2.9% of the pool by design. */
+export const LONG_MINUTES = 150;
 
 /** answers[questionId] = optionId, or optionId[] for multi-select questions. */
 export type QuizAnswers = Record<string, string | string[]>;
@@ -84,9 +127,9 @@ export type QuizAnswers = Record<string, string | string[]>;
 /**
  * Movie-based quiz (Flow 2): "find me one like this".
  *
- * Same hard rule as the main quiz — nothing here may require film knowledge. These ask
+ * Same hard rule as the main quiz — nothing here may require movie knowledge. These ask
  * why they enjoyed something, not how it was made. Shorter than the main quiz because
- * the source film already carries most of the signal.
+ * the source movie already carries most of the signal.
  */
 export const MOVIE_QUIZ: QuizQuestion[] = [
   {

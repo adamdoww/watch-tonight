@@ -1,0 +1,166 @@
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { isGoogleEnabled, signInWithGoogle } from '@/lib/google';
+import { brand } from '@/theme/colors';
+import { AppleMark } from '@/ui/AppleMark';
+import { GoogleMark } from '@/ui/GoogleMark';
+import { MoonMark } from '@/ui/MoonMark';
+import { ProgressiveBlur } from '@/ui/ProgressiveBlur';
+
+/**
+ * Bottom-heavy, after Spotify: the top half is empty on purpose, and the whole stack —
+ * mark, line, actions — sits in the bottom half where a thumb reaches. Order is
+ * deliberate: what the app is, then the one thing most people should tap, then the
+ * alternatives, then the way back in for people who already have an account.
+ *
+ * Type here is the system face. The app's typeface is still an open decision.
+ */
+export default function Welcome() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [googleReady, setGoogleReady] = useState<boolean | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    void isGoogleEnabled().then(setGoogleReady);
+  }, []);
+
+  async function onGoogle() {
+    if (googleReady === false) {
+      setNotice('Google sign-in is not switched on for this project yet.');
+      return;
+    }
+    setNotice(null);
+    try {
+      await signInWithGoogle();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Google sign-in failed. Try again.');
+    }
+  }
+
+  return (
+    <View style={styles.root}>
+      <StatusBar style="light" />
+
+      <Image
+        source={require('@/assets/images/welcome-screen.jpg')}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        accessibilityIgnoresInvertColors
+        accessible={false}
+      />
+
+      <ProgressiveBlur intensity={26} />
+
+      {/* Deeper at the bottom than before: the whole stack now sits down there. */}
+      <LinearGradient
+        colors={[
+          'rgba(0, 0, 0, 0.45)',
+          'rgba(0, 0, 0, 0.15)',
+          'rgba(0, 0, 0, 0.74)',
+          'rgba(0, 0, 0, 0.96)',
+        ]}
+        locations={[0, 0.24, 0.58, 1]}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+
+      <View style={[styles.stack, { paddingBottom: insets.bottom + 28 }]}>
+        <MoonMark size={104} color="#fff" />
+
+        <Text accessibilityRole="header" style={styles.tagline}>
+          Stop scrolling.{'\n'}Watch Tonight.
+        </Text>
+
+        {notice ? (
+          <Text accessibilityLiveRegion="polite" style={styles.notice}>
+            {notice}
+          </Text>
+        ) : null}
+
+        <View style={styles.actions}>
+          <Pressable
+            onPress={() => router.push({ pathname: '/email', params: { mode: 'signup' } })}
+            accessibilityRole="button"
+            accessibilityLabel="Start for free"
+            style={({ pressed }) => [styles.pill, styles.filled, pressed && styles.pressed]}
+          >
+            <Text style={styles.filledLabel}>Start for free</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={onGoogle}
+            accessibilityRole="button"
+            accessibilityLabel="Continue with Google"
+            style={({ pressed }) => [styles.pill, styles.outlined, pressed && styles.pressed]}
+          >
+            <View style={styles.mark}>
+              <GoogleMark size={30} />
+            </View>
+            <Text style={styles.outlinedLabel}>Continue with Google</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setNotice('Apple sign-in is not built yet — the mark is here so you can see it.')}
+            accessibilityRole="button"
+            accessibilityLabel="Continue with Apple"
+            style={({ pressed }) => [styles.pill, styles.outlined, pressed && styles.pressed]}
+          >
+            <View style={styles.mark}>
+              <AppleMark size={28} />
+            </View>
+            <Text style={styles.outlinedLabel}>Continue with Apple</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push({ pathname: '/email', params: { mode: 'login' } })}
+            accessibilityRole="button"
+            accessibilityLabel="Log in"
+            hitSlop={12}
+            style={({ pressed }) => [styles.textLink, pressed && styles.pressed]}
+          >
+            <Text style={styles.textLinkLabel}>Log in</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#000' },
+  stack: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  tagline: {
+    color: '#fff',
+    fontSize: 31,
+    lineHeight: 38,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  notice: { color: '#F0C9A0', fontSize: 13, textAlign: 'center', marginTop: 16 },
+  actions: { alignSelf: 'stretch', marginTop: 40, gap: 12 },
+  pill: { height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
+  // Absolutely placed so the label stays optically centred across all three buttons,
+  // whether or not the button carries a mark.
+  mark: { position: 'absolute', left: 16, width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
+  filled: { backgroundColor: brand.primary },
+  filledLabel: { color: brand.onPrimary, fontSize: 16, fontWeight: '700' },
+  outlined: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.45)' },
+  outlinedLabel: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  textLink: { alignSelf: 'center', paddingVertical: 14, paddingHorizontal: 20, marginTop: 4 },
+  textLinkLabel: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  pressed: { opacity: 0.7 },
+});

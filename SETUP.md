@@ -58,7 +58,7 @@ the UK and US get added, and whether the free tier stretches or the $49 tier is 
 | Command | What it does |
 |---|---|
 | `npm run web` | Expo on web |
-| `npm run ios` | Expo on iOS (Expo Go on your phone — no Xcode needed) |
+| `npm run ios` | Builds and installs on a connected iPhone. **Not Expo Go** — see below |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run catalog:bootstrap -- --country=IT` | Services + genres. ~2 requests. |
 | `npm run catalog:populate -- --country=IT --max-requests=N` | Initial catalog. Capped, resumable. |
@@ -68,6 +68,55 @@ the UK and US get added, and whether the free tier stretches or the $49 tier is 
 | `npm run quiz:similar -- --title="Fight Club"` | Movie-based quiz (Flow 2). |
 
 Personas: `tired`, `gripping`, `family`, `datenight`, `curious`, `friends`.
+
+## Running on a physical iPhone
+
+**Expo Go cannot run this project.** The App Store build of Expo Go supports up to
+**SDK 54**; this project is **SDK 57**. Expo publishes an Expo Go for 57, but only as a
+simulator build. A physical device therefore needs a development build — which is also
+the only way Apple sign-in and a custom OAuth redirect scheme can work.
+
+Requires Xcode (SDK 57 targets **iOS 16.4+**) and CocoaPods.
+
+```bash
+# one-time
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -license accept
+xcodebuild -downloadPlatform iOS     # Xcode 26 ships without the iOS SDK
+brew install cocoapods
+
+# each build
+xcrun xctrace list devices           # copy the UDID of your iPhone
+npx expo run:ios --device <UDID> --no-bundler
+```
+
+On the phone: Settings → Privacy & Security → **Developer Mode** on, then restart. Plug it
+in over USB and keep it unlocked — the install runs at the end of a ~10 minute compile.
+
+Gotchas that each cost a failed build:
+
+- **`xcode-select` pointing at `/Library/Developer/CommandLineTools`** makes `xcodebuild`
+  fail even though Xcode is installed. It reads like Xcode is missing. It isn't.
+- **Take the UDID from `xctrace`, not `devicectl`** — `devicectl` prints a CoreDevice UUID
+  that Expo rejects with "No device UDID or name matching".
+- **`--no-bundler`** attaches to the Metro server you already have running instead of
+  starting a second one and prompting about the port.
+
+Afterwards, JS changes hot-reload from `npm start` as normal. You only rebuild when a
+native dependency changes.
+
+### Known patch: `expo-modules-jsi`
+
+The iOS build fails on Xcode 26.2 until two `SWIFT_RETURNS_RETAINED` annotations are
+removed from the `RuntimeScheduler` constructors in
+`node_modules/expo-modules-jsi/apple/Sources/ExpoModulesJSI-Cxx/include/RuntimeScheduler.h`.
+Xcode 26.2's Swift/C++ interop checks them before it has seen the class's trailing
+`SWIFT_SHARED_REFERENCE` attribute and rejects them. `expo-modules-jsi` 57.0.6 is the
+newest release for SDK 57, so there is no upstream fix yet.
+
+**This patch lives in `node_modules` and is destroyed by `npm install`**, after which the
+build fails again with a C++ error that gives no hint of the cause. It should be made
+durable with `patch-package`.
 
 ## Language whitelist
 

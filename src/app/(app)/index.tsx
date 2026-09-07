@@ -1,0 +1,432 @@
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+
+import { useAuth } from '@/lib/auth';
+import { countTonight, currentServices } from '@/lib/onboarding';
+import { posterWall, serviceCounts, type ServiceCount } from '@/lib/tonight';
+import { brand, ground } from '@/theme/colors';
+import { ProgressiveBlur } from '@/ui/ProgressiveBlur';
+
+/**
+ * The home screen. Its whole job is to get the user to start a quiz, so it holds one
+ * action and nothing that could send them anywhere else.
+ *
+ * The screen is in two bands, which is what the first attempt got wrong. Posters own the
+ * top and are meant to be read there; everything that has to be legible — the ring, the
+ * breakdown, the button — sits below them on clean ground. Laying the lockup over the
+ * poster art put numbers on top of faces and left the bottom half empty.
+ *
+ * The lockup itself is Lifesum's ring, but the per-service numbers run in a row beneath
+ * it rather than flanking it. Flanking works for Lifesum's two stats; with five services
+ * it splits three-and-two, and the row stays even at any count from one to six.
+ */
+
+/**
+ * Clearance for the floating tab bar. The bar is ~84pt tall including its own bottom
+ * padding; the remaining 76 is air.
+ *
+ * This and RING_OVERLAP move together and by the same amount: raising one and lowering
+ * the other slides the whole block — ring, row and button — up the screen without
+ * changing the space it occupies or the size of the poster band.
+ */
+const TAB_CLEARANCE = 120;
+
+/**
+ * Half the screen belongs to the posters — Adam's call. Everything below is sized to fit
+ * in the other half, which is what forced the helper line out and the ring down to 150:
+ * the old stack needed 544pt of a 426pt half on an iPhone 15. A short screen (the SE)
+ * gives the band less rather than letting the two halves collide.
+ */
+const WALL_FRACTION = 0.5;
+
+/**
+ * How far the ring rides up into the fade. Lifesum's ring sits on the gradient rather
+ * than below it, and borrowing those 75pt is what stops the lower half being a pile:
+ * without it the ring, the row, the button and the tab bar share 426pt that wants 545.
+ *
+ * By this point the ground is ~95% opaque, so what shows through behind the ring's top
+ * is texture, not a poster you could name.
+ */
+const RING_OVERLAP = 212;
+
+/**
+ * One service: its number, and its wordmark under it.
+ *
+ * The wordmarks are limited by WIDTH, not height — `prime video` and `NETFLIX` are close
+ * to 4:1, so five across a phone caps them near 17pt tall however big the height box is.
+ * Hence the wrap to two rows: it is the only thing that actually makes them bigger.
+ */
+const SERVICE_ROW_HEIGHT = 63; // number + 7 + 34 logo
+const SERVICE_ROW_GAP = 18;
+
+/** How far the ring's scrim reaches past the ring before it is fully gone. */
+const SCRIM_PAD = 46;
+const FOOTER_HEIGHT = 54; // the pill, and nothing else
+const BREATHING_ROOM = 24; // above and below the lockup, so it is not wedged
+
+export default function Tonight() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
+  const { profile, session } = useAuth();
+
+  const [count, setCount] = useState<number | null>(null);
+  const [shown, setShown] = useState(0);
+  const [services, setServices] = useState<ServiceCount[]>([]);
+  const [posters, setPosters] = useState<string[]>([]);
+
+  const userId = session?.user.id ?? null;
+  const countryCode = profile?.country_code ?? null;
+
+  useEffect(() => {
+    if (!userId || !countryCode) return;
+    let active = true;
+
+    countTonight()
+      .then((n) => active && setCount(n))
+      .catch(() => active && setCount(null));
+
+    serviceCounts()
+      .then((rows) => active && setServices(rows))
+      .catch(() => active && setServices([]));
+
+    currentServices(userId)
+      .then((ids) => posterWall(countryCode, ids, 9))
+      .then((urls) => active && setPosters(urls))
+      // The wall is decoration. If it cannot be read the screen still works.
+      .catch(() => active && setPosters([]));
+
+    return () => {
+      active = false;
+    };
+  }, [userId, countryCode]);
+
+  // The number counts up on arrival, as on the ready screen. Driven in JS rather than on
+  // the UI thread because the digits need toLocaleString, which a worklet cannot call.
+  const raf = useRef<number | null>(null);
+  useEffect(() => {
+    if (count === null) return;
+    if (reduceMotion) {
+      setShown(count);
+      return;
+    }
+    const start = performance.now();
+    const DURATION = 850;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / DURATION);
+      setShown(Math.round(count * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
+    return () => {
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+    };
+  }, [count, reduceMotion]);
+
+  // The one ambient thing on the screen: the band drifts and swells a little, slowly
+  // enough to read as the screen being alive rather than as an animation.
+  const drift = useSharedValue(0);
+  useEffect(() => {
+    if (reduceMotion) return;
+    drift.value = withRepeat(
+      withTiming(1, { duration: 18000, easing: Easing.inOut(Easing.quad) }),
+      -1,
+      true,
+    );
+  }, [drift, reduceMotion]);
+
+  const wallStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: drift.value * -18 }, { scale: 1 + drift.value * 0.035 }],
+  }));
+
+  const press = useSharedValue(0);
+  const pillStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - press.value * 0.02 }],
+  }));
+
+  const tileWidth = width / 3;
+  const columns = [0, 1, 2].map((c) => posters.filter((_, i) => i % 3 === c));
+  const ringSize = Math.min(170, width * 0.44);
+
+  /*
+   * The poster band takes whatever is left after everything that must be legible, not a
+   * flat fraction of the screen. A fraction alone overflowed on a short viewport: the
+   * lockup does not shrink, so the footer simply drew on top of the service names.
+   */
+  /*
+   * Three across at most, then wrap — so five services read 3 + 2 and four read 2 + 2
+   * rather than a lopsided 3 + 1. Fewer per row is what buys each wordmark its width.
+   */
+  const perRow = services.length <= 3 ? Math.max(services.length, 1) : Math.ceil(services.length / 2);
+  const serviceRows = services.length > 1 ? Math.ceil(services.length / perRow) : 0;
+  const servicesHeight =
+    serviceRows === 0
+      ? 0
+      : 14 + serviceRows * SERVICE_ROW_HEIGHT + (serviceRows - 1) * SERVICE_ROW_GAP;
+
+  const needed =
+    ringSize +
+    servicesHeight +
+    FOOTER_HEIGHT +
+    BREATHING_ROOM +
+    insets.bottom +
+    TAB_CLEARANCE -
+    RING_OVERLAP;
+  const wallHeight = Math.max(0, Math.min(Math.round(height * WALL_FRACTION), height - needed));
+
+  /** Where the poster band stops, as a fraction of the screen, for the gradient to hit. */
+  const fadeEnd = wallHeight / height;
+
+  return (
+    <View style={styles.root}>
+      <StatusBar style="light" />
+
+      {/*
+        Deliberately not clipped. Cutting the band at a height ends it on a hard line no
+        matter where the gradient finishes; the welcome screen has no clip either. The
+        art simply runs on underneath and the gradient extinguishes it.
+      */}
+      <Animated.View style={[styles.wall, wallStyle]} pointerEvents="none">
+        {columns.map((col, c) => (
+          <View key={c} style={[styles.column, c === 1 && styles.columnDropped]}>
+            {col.map((url) => (
+              <Image
+                key={url}
+                source={{ uri: url }}
+                style={{ width: tileWidth, height: tileWidth * 1.5 }}
+                contentFit="cover"
+                transition={420}
+                accessibilityIgnoresInvertColors
+                accessible={false}
+              />
+            ))}
+          </View>
+        ))}
+      </Animated.View>
+
+      <ProgressiveBlur intensity={30} />
+
+      {/*
+        Tied to where the band actually stops, not to a fixed fraction of the screen.
+        The band's height is computed, so a fixed ramp went solid below the clip and left
+        a hard line across the posters. Solid by fadeEnd means the cut is never visible.
+      */}
+      <LinearGradient
+        colors={[
+          'rgba(18, 18, 18, 0.03)',
+          'rgba(18, 18, 18, 0.10)',
+          'rgba(18, 18, 18, 0.40)',
+          'rgba(18, 18, 18, 0.86)',
+          ground,
+          ground,
+        ]}
+        // Pushed late and shallow on purpose. Earlier versions darkened from a third of
+        // the way down to keep the ring on near-black, which threw away most of the band
+        // the posters were given. Now the art stays bright to nearly three quarters of
+        // the fade and the ring sits over real poster rather than over ground.
+        locations={[0, fadeEnd * 0.45, fadeEnd * 0.7, fadeEnd * 0.88, fadeEnd, 1]}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+
+      {/* Placeholder copy throughout — Adam writes the real wording. Plain and literal. */}
+      <View
+        style={[
+          styles.content,
+          {
+            // Starts above where the band ends, so the ring straddles the fade.
+            paddingTop: Math.max(0, wallHeight - RING_OVERLAP),
+            paddingBottom: insets.bottom + TAB_CLEARANCE,
+          },
+        ]}
+      >
+        <View style={styles.lockup}>
+          <View style={{ width: ringSize, height: ringSize }}>
+            {/*
+              A local darkening behind the ring only, so the band stays as bright as it
+              is everywhere else. The wall reshuffles on every open, so without this the
+              number's legibility depends on whether tonight's draw put a dark poster or
+              a white one behind it.
+            */}
+            <View
+              style={[
+                styles.scrim,
+                { top: -SCRIM_PAD, left: -SCRIM_PAD, right: -SCRIM_PAD, bottom: -SCRIM_PAD },
+              ]}
+              pointerEvents="none"
+            >
+              <Svg width="100%" height="100%">
+                <Defs>
+                  <RadialGradient id="ringScrim" cx="50%" cy="50%" rx="50%" ry="50%">
+                    <Stop offset="0" stopColor={ground} stopOpacity={0.9} />
+                    <Stop offset="0.34" stopColor={ground} stopOpacity={0.84} />
+                    {/* ~the ring's own edge: past here it has to be gone quickly, or the
+                        scrim reads as a dark disc sitting on the posters. */}
+                    <Stop offset="0.66" stopColor={ground} stopOpacity={0.46} />
+                    <Stop offset="1" stopColor={ground} stopOpacity={0} />
+                  </RadialGradient>
+                </Defs>
+                <Rect x="0" y="0" width="100%" height="100%" fill="url(#ringScrim)" />
+              </Svg>
+            </View>
+
+            <View
+              style={[
+                styles.ring,
+                { width: ringSize, height: ringSize, borderRadius: ringSize / 2 },
+              ]}
+            >
+              {count === null ? (
+                <Text style={styles.ringLabel}>Ready when you are</Text>
+              ) : (
+                <>
+                  <Text style={styles.ringCount}>{shown.toLocaleString()}</Text>
+                  <Text style={styles.ringLabel}>movies tonight</Text>
+                </>
+              )}
+            </View>
+          </View>
+
+          {services.length > 1 ? (
+            <View style={styles.services}>
+              {services.map((s) => (
+                <View
+                  key={s.serviceId}
+                  style={[styles.service, { width: `${100 / perRow}%` }]}
+                  accessible
+                  // The wordmark carries no text, so the label restores it for a reader.
+                  accessibilityLabel={`${s.name}: ${s.eligible.toLocaleString()} movies`}
+                >
+                  <Text style={styles.serviceCount}>{s.eligible.toLocaleString()}</Text>
+                  {s.logoUrl ? (
+                    <Image
+                      source={{ uri: s.logoUrl }}
+                      style={styles.serviceLogo}
+                      contentFit="contain"
+                      transition={160}
+                      accessible={false}
+                    />
+                  ) : (
+                    <Text style={styles.serviceName} numberOfLines={1}>
+                      {s.name}
+                    </Text>
+                  )}
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.footer}>
+          <Animated.View style={pillStyle}>
+            <Pressable
+              // /quiz sits at the root rather than inside (app), so it covers the tab bar
+              // instead of drawing under it.
+              onPress={() => router.push('/quiz')}
+              onPressIn={() => {
+                press.value = withTiming(1, { duration: 90 });
+              }}
+              onPressOut={() => {
+                press.value = withTiming(0, { duration: 160 });
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Start quiz"
+              style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
+            >
+              <Text style={styles.pillLabel}>Start quiz</Text>
+            </Pressable>
+          </Animated.View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: ground },
+  wall: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    opacity: 0.9,
+  },
+  column: { flex: 1 },
+  columnDropped: { marginTop: -46 },
+
+  content: { flex: 1, paddingHorizontal: 24 },
+  lockup: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  scrim: { position: 'absolute' },
+  ring: {
+    borderWidth: 2.5,
+    borderColor: 'rgba(255,255,255,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringCount: {
+    color: '#fff',
+    fontSize: 38,
+    lineHeight: 44,
+    fontWeight: '700',
+    letterSpacing: -1,
+    fontVariant: ['tabular-nums'],
+  },
+  ringLabel: {
+    color: '#fff',
+    fontSize: 11.5,
+    fontWeight: '500',
+    opacity: 0.75,
+    marginTop: 1,
+    textAlign: 'center',
+  },
+
+  // An even row rather than flanks: five services split three-and-two either side of the
+  // ring, which never balances.
+  services: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+    marginTop: 14,
+    rowGap: 18,
+  },
+  service: { alignItems: 'center' },
+  serviceCount: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    fontVariant: ['tabular-nums'],
+  },
+  // Fixed height, free width: the wordmarks run from 1.2:1 to 3.7:1, so matching their
+  // heights is what makes the row read as one line rather than five different sizes.
+  serviceLogo: { width: '100%', height: 34, marginTop: 7, opacity: 1 },
+  serviceName: { color: '#fff', fontSize: 10, fontWeight: '500', opacity: 0.55, marginTop: 4 },
+
+  footer: {},
+  pill: {
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: brand.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillLabel: { color: brand.onPrimary, fontSize: 16, fontWeight: '700' },
+  pressed: { opacity: 0.85 },
+});

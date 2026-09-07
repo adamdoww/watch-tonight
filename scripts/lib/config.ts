@@ -28,7 +28,7 @@ export const GLOBAL_SERVICE_IDS = [
  * outside the list is never fetched — which also means it costs no quota.
  *
  * Chosen to exclude Indian and Chinese cinema while keeping the acclaimed
- * international films the quiz already surfaces (Spanish and Korean thrillers).
+ * international movies the quiz already surfaces (Spanish and Korean thrillers).
  */
 export const LANGUAGE_WHITELIST = ['en', 'it', 'es', 'fr', 'ko', 'ja', 'de'] as const;
 

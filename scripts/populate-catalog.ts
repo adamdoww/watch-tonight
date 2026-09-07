@@ -7,7 +7,7 @@
  *
  * Walks the language whitelist one language at a time, because the API's
  * `show_original_language` filter takes a single language per call. The language each
- * film came back under is recorded on the row, so language becomes queryable.
+ * movie came back under is recorded on the row, so language becomes queryable.
  *
  *   npm run catalog:populate -- --country=IT --max-requests=200
  *   npm run catalog:populate -- --country=IT --max-requests=200   # resumes

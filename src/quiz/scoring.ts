@@ -1,86 +1,175 @@
-import type { QuizAnswers } from './questions';
+import type { QuizAnswers } from './questions.ts';
 
 /**
  * Turns quiz answers into scoring signals for suggest_candidates().
  *
  * Everything here only reorders results. Nothing produced by this file can remove a
  * movie from the pool — that is what keeps the app from ever running out.
+ *
+ * EVERY NUMBER BELOW WAS TUNED IN THE WEIGHTS WORKBENCH, against the real Italian
+ * catalog, and judged by Adam. Change them there first, not here: the workbench re-ranks
+ * live and keeps a board across all eight `want` answers, so a fix for one answer cannot
+ * silently break another. Keep the two in step.
  */
 export type Signals = {
+  /** Genre penalties from the hard no's. Question 1 no longer contributes genre. */
   genre: Record<string, number>;
+  /** Question 1, scored from the movie's fx_<axis> column. */
+  effect?: { axis: string; weight: number; noMatchUnder: number; noMatch: number };
+  /** Hard no's that map onto an effect column. An array: several can be ticked at once. */
+  effectPenalty?: { axis: string; weight: number }[];
+  pace?: { target: number; below: number; above: number; weight: number };
+  attention?: { target: number; below: number; above: number; weight: number };
+  fame?: { linear: number; centre: number; floorAt: number; floorWeight: number };
+  long?: { threshold: number; penalty: number; slope: number };
   runtimeTarget?: number;
   minYear?: number;
   seed: string;
 };
 
 /**
- * Genre weights per answer option, keyed `questionId:optionId`.
- * A plain lookup table on purpose — this is tuning data, not logic.
- * Negative weights push a genre down; they never exclude it.
+ * Question 1 maps to a COLUMN PER ANSWER, not to genres.
+ *
+ * The genre table this replaces is not being tuned, it is being retired: measured against
+ * the 83 researched verdicts in scripts/lib/tearjerker-verdicts.ts, genre weights rank
+ * `cry` at AUC 0.492 — a coin flip once you are inside drama — where these columns rank
+ * it at 0.900. Genre cannot express an effect that cuts across genres, which is why Life
+ * Is Beautiful (comedy), Crouching Tiger (action) and Up (animation) were all missed.
+ *
+ * Weight 25, not the 7-ish the genre map produced. At the lower value the effect score is
+ * a MINORITY of the total and rating decides the order — measured in the workbench, that
+ * puts Star Trek II in "make me cry" while Grave of the Fireflies sits at #5. Rating alone
+ * ranks cry at AUC 0.706, so it earns a tiebreaker and no more.
  */
-const GENRE_WEIGHTS: Record<string, Record<string, number>> = {
-  // 'light' means an easy watch, NOT a children's film. family/animation get only a
-  // small nudge here; 'company' decides whether kids' content is actually wanted.
-  'mood:light':    { comedy: 3, romance: 2, adventure: 1, animation: 1, family: 1 },
-  'mood:gripping': { thriller: 3, mystery: 3, crime: 2, horror: 2, action: 1 },
-  'mood:moving':   { drama: 3, romance: 2, history: 1, music: 1 },
-  'mood:big':      { action: 3, adventure: 3, scifi: 2, fantasy: 2 },
-  'mood:curious':  { documentary: 3, history: 2, war: 1 },
+const EFFECT = { weight: 25, noMatchUnder: 25, noMatch: 5 };
 
-  'energy:low':    { comedy: 2, action: 1, documentary: -2, history: -2, war: -2 },
-  'energy:medium': {},
-  'energy:high':   { drama: 2, mystery: 2, scifi: 1, history: 1, war: 1, crime: 1 },
+/**
+ * Two of the hard no's are asking about an EFFECT, not a category, so they are scored
+ * against the same column the want answer uses.
+ *
+ * Measured 2026-09-06: on genre alone they did almost nothing — "nothing scary" under
+ * "make me cry" changed the top 30 by 0.00, and "make me cry" plus "nothing sad" still
+ * returned Grave of the Fireflies at #5. A -6 genre penalty cannot argue with a +25
+ * effect term.
+ *
+ * "Nothing scary" is not "not horror": What We Do in the Shadows is tagged horror and
+ * scores 5 on fx_scare. The column knows the difference and the genre tag does not.
+ *
+ * The other four stay on genre and runtime because they ask about facts, not reactions —
+ * animated and musical really are genres, long is a number, and there is no gore column.
+ */
+const AVOID_EFFECTS: Record<string, string> = { scary: 'scare', sad: 'cry' };
 
-  // Who is in the room is what decides kids' content. Without these, "light and easy"
-  // for someone watching alone returns children's animation.
-  'company:alone':   { family: -3, animation: -2 },
-  'company:partner': { romance: 2, drama: 1, comedy: 1, family: -3, animation: -2 },
-  'company:friends': { comedy: 2, action: 2, horror: 1, family: -3, animation: -2 },
-  'company:family':  { family: 3, animation: 3, adventure: 2, horror: -5, war: -2, crime: -2 },
+/**
+ * Same scale as the want term, so a hard no can actually overturn it. Deliberately equal
+ * rather than larger: the UI blocks the two direct contradictions (asking to cry and then
+ * refusing sad), so nothing here has to win an argument it should never have been in.
+ */
+const AVOID_EFFECT_WEIGHT = 25;
 
-  'avoid:scary':   { horror: -6, thriller: -2 },
-  'avoid:heavy':   { drama: -3, war: -3, history: -1 },
-  'avoid:slow':    { documentary: -2, history: -2, drama: -1 },
-  'avoid:nothing': {},
+/**
+ * Kept ALONGSIDE the effect penalties, not replaced by them. Only 2,000 of 15,535 movies
+ * carry effect scores; genre is what still catches an unscored horror film.
+ */
+const AVOID_GENRES: Record<string, Record<string, number>> = {
+  scary: { horror: -6, thriller: -2 },
+  sad: { drama: -3, war: -2 },
+  // There is no gore column; horror/crime/war is the proxy.
+  gory: { horror: -4, crime: -2, war: -2 },
+  animated: { animation: -6 },
+  musical: { music: -6 },
+  long: {},
+  anything: {},
 };
 
-const RUNTIME_TARGET: Record<string, number> = { short: 88, standard: 115 };
+/**
+ * "Nothing long" means 2.5 hours or more, which touches only 2.9% of the pool. It needs
+ * real weight anyway: someone who bothers to tick a hard no means it, and the old
+ * |runtime − target| ÷ 30 term was a rounding error against the other scores.
+ */
+const LONG = { threshold: 150, penalty: 8, slope: 15 };
 
-function minYearFor(option: string): number | undefined {
-  if (option === 'recent') return new Date().getFullYear() - 5;
-  if (option === 'modern') return 2000;
-  return undefined;
-}
+/** [target, span below, span above]. Distance from the target, clamped to ±weight. */
+const PACE: Record<string, [number, number, number]> = {
+  slow: [2, 2, 2],
+  steady: [3, 2, 2],
+  relentless: [4, 2, 2],
+};
+const ATTENTION: Record<string, [number, number, number]> = {
+  little: [2, 2, 2],
+  lot: [4, 2, 2],
+};
+const AXIS_WEIGHT = 3;
+
+/**
+ * "Play it safe" boosts NOTHING. It penalises obscurity instead — measured: rewarding
+ * fame surfaced prestige dramas (Godfather, Shawshank) because rating already delivers
+ * popularity, so the boost double-counted it. What "play it safe" actually means is
+ * "don't hand me something I have never heard of", which is a floor.
+ */
+const FAME = {
+  safe: { linear: 0, centre: 2, floorAt: 3, floorWeight: 1.5 },
+  surprise: { linear: -1, centre: 2, floorAt: 3, floorWeight: 0 },
+};
+
+const one = (v: string | string[] | undefined): string | undefined =>
+  typeof v === 'string' ? v : undefined;
 
 export function toSignals(answers: QuizAnswers, seed: string): Signals {
   const genre: Record<string, number> = {};
+  const signals: Signals = { genre, seed };
 
-  for (const [questionId, answer] of Object.entries(answers)) {
-    for (const optionId of Array.isArray(answer) ? answer : [answer]) {
-      const weights = GENRE_WEIGHTS[`${questionId}:${optionId}`];
-      if (!weights) continue;
-      for (const [g, w] of Object.entries(weights)) genre[g] = (genre[g] ?? 0) + w;
-    }
+  const want = one(answers.want);
+  if (want) signals.effect = { axis: want, ...EFFECT };
+
+  const pace = one(answers.pace);
+  if (pace && PACE[pace]) {
+    const [target, below, above] = PACE[pace];
+    signals.pace = { target, below, above, weight: AXIS_WEIGHT };
   }
 
-  const time = answers.time;
-  const era = answers.era;
+  const attention = one(answers.attention);
+  if (attention && ATTENTION[attention]) {
+    const [target, below, above] = ATTENTION[attention];
+    signals.attention = { target, below, above, weight: AXIS_WEIGHT };
+  }
 
-  return {
-    genre,
-    runtimeTarget: typeof time === 'string' ? RUNTIME_TARGET[time] : undefined,
-    minYear: typeof era === 'string' ? minYearFor(era) : undefined,
-    seed,
-  };
+  const approach = one(answers.approach);
+  if (approach && FAME[approach as keyof typeof FAME]) {
+    signals.fame = FAME[approach as keyof typeof FAME];
+  }
+
+  const avoid = Array.isArray(answers.avoid) ? answers.avoid : answers.avoid ? [answers.avoid] : [];
+  // "I'm up for anything" is exclusive in the UI, but a stale payload could carry both.
+  if (!avoid.includes('anything')) {
+    const penalties: { axis: string; weight: number }[] = [];
+    for (const a of avoid) {
+      // A hard no never fights the want answer. The quiz blocks the pairing in the UI, but
+      // this is the guard that matters: answers also arrive from a stored quiz_session on
+      // refresh, and one written before the block existed can still carry the conflict.
+      // Scoring both would return the incoherent middle rather than either thing asked for.
+      if (want && (AVOID_EFFECTS[a] ?? null) === (want as string)) continue;
+      for (const [g, w] of Object.entries(AVOID_GENRES[a] ?? {})) genre[g] = (genre[g] ?? 0) + w;
+      const axis = AVOID_EFFECTS[a];
+      if (axis) penalties.push({ axis, weight: AVOID_EFFECT_WEIGHT });
+    }
+    if (penalties.length) signals.effectPenalty = penalties;
+    if (avoid.includes('long')) signals.long = LONG;
+  }
+
+  return signals;
 }
 
 /**
  * Signals for the movie-based quiz (Flow 2).
  *
  * The spec requires matches to come from the user's stated reasons, NOT from genre, so
- * the user's answers contribute no genre weight at all here. The source film's own
+ * the user's answers contribute no genre weight at all here. The source movie's own
  * genres get a deliberately mild nudge — just enough that the shortlist isn't drawn at
- * random from 12,000 films — and the AI does the actual matching on their reasons.
+ * random from 12,000 movies — and the AI does the actual matching on their reasons.
+ *
+ * Deliberately carries no `effect`: there is no want answer to name an axis, and scoring
+ * one arbitrarily would fight the source movie's own character.
  */
 export function toSimilarSignals(sourceGenres: string[], seed: string): Signals {
   const genre: Record<string, number> = {};

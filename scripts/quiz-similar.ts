@@ -1,5 +1,5 @@
 /**
- * Flow 2 harness: "find me a film like this one".
+ * Flow 2 harness: "find me a movie like this one".
  *
  *   npm run quiz:similar -- --title="Fight Club"
  *   npm run quiz:similar -- --title="Mad Max" --liked=feeling --left=buzzing
@@ -16,7 +16,7 @@ const TEST_EMAIL = 'quiz-harness@watchtonight.local';
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const title = args.title;
-  if (!title) throw new Error('Pass --title="Some Film" (must be in the catalog).');
+  if (!title) throw new Error('Pass --title="Some Movie" (must be in the catalog).');
 
   const answers: QuizAnswers = {
     liked: args.liked ?? 'feeling',
@@ -33,7 +33,7 @@ async function main() {
     .select('id, title, release_year')
     .ilike('title', `%${title}%`)
     .limit(5);
-  if (!matches?.length) throw new Error(`No film matching "${title}" in the catalog.`);
+  if (!matches?.length) throw new Error(`No movie matching "${title}" in the catalog.`);
   const movie = matches[0];
 
   // Flow 2 requires watched state, so put it there first.

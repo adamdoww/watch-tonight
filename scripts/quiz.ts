@@ -15,12 +15,12 @@ import { parseArgs } from './lib/config';
 import { db } from './lib/db';
 
 const PERSONAS: Record<string, QuizAnswers> = {
-  tired:     { mood: 'light',    energy: 'low',    time: 'short',    company: 'alone',   era: 'recent', avoid: ['heavy'] },
-  datenight: { mood: 'moving',   energy: 'medium', time: 'standard', company: 'partner', era: 'modern', avoid: ['nothing'] },
-  friends:   { mood: 'big',      energy: 'medium', time: 'standard', company: 'friends', era: 'recent', avoid: ['slow'] },
-  family:    { mood: 'light',    energy: 'low',    time: 'short',    company: 'family',  era: 'any',    avoid: ['scary', 'heavy'] },
-  curious:   { mood: 'curious',  energy: 'high',   time: 'any',      company: 'alone',   era: 'any',    avoid: ['nothing'] },
-  gripping:  { mood: 'gripping', energy: 'high',   time: 'standard', company: 'alone',   era: 'modern', avoid: ['nothing'] },
+  tired:     { want: 'smile',     pace: 'steady',     attention: 'little', avoid: ['sad'],           approach: 'safe' },
+  gripping:  { want: 'edge',      pace: 'relentless', attention: 'lot',    avoid: ['anything'],      approach: 'surprise' },
+  family:    { want: 'adventure', pace: 'steady',     attention: 'little', avoid: ['scary', 'gory'], approach: 'safe' },
+  datenight: { want: 'cry',       pace: 'slow',       attention: 'lot',    avoid: ['gory'],          approach: 'safe' },
+  curious:   { want: 'mindblown', pace: 'slow',       attention: 'lot',    avoid: ['anything'],      approach: 'surprise' },
+  friends:   { want: 'laugh',     pace: 'relentless', attention: 'little', avoid: ['sad'],           approach: 'surprise' },
 };
 
 const TEST_EMAIL = 'quiz-harness@watchtonight.local';
@@ -108,10 +108,10 @@ async function main() {
   const shown = sets.reduce((n, s) => n + s.suggestions.length, 0);
 
   console.log(`──────────────────────────────────────────────
-  sets served                ${sets.length}  (${shown} films)
+  sets served                ${sets.length}  (${shown} movies)
   AI calls made              ${aiCalls}
   total cost                 $${total.toFixed(5)}
-  cost per film shown        $${shown ? (total / shown).toFixed(5) : '0.00000'}
+  cost per movie shown        $${shown ? (total / shown).toFixed(5) : '0.00000'}
   elapsed                    ${elapsed}ms
 ──────────────────────────────────────────────
 `);
