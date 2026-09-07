@@ -34,6 +34,14 @@ async function main() {
       id: s.id,
       name: s.name,
       logo_url: s.imageSet?.darkThemeImage ?? s.imageSet?.lightThemeImage ?? null,
+      // All three grounds, stored once. Every time a button changes colour the correct mark
+      // changes with it, and guessing from the two we happened to have has now been wrong
+      // twice — see the logo_on_light migration.
+      //   logo_url        darkThemeImage   light glyphs  -> near-black ground
+      //   logo_white_url  whiteImage       pure white    -> coloured ground
+      //   logo_on_light   lightThemeImage  dark glyphs   -> white / light ground
+      logo_white_url: s.imageSet?.whiteImage ?? null,
+      logo_on_light_url: s.imageSet?.lightThemeImage ?? null,
     })),
     { onConflict: 'id' },
   );

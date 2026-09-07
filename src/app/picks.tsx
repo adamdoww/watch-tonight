@@ -27,13 +27,16 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/lib/auth';
-import { takePendingAnswers } from '@/lib/pending-quiz';
-import { refreshPicks, startQuiz } from '@/lib/quiz';
+import { markWatched } from '@/lib/library';
+import { takePendingSet } from '@/lib/pending-quiz';
+import { refreshPicks } from '@/lib/quiz';
 import { supabase } from '@/lib/supabase';
+import { clearPending, markPending, suppress } from '@/lib/watching';
 import type { Suggestion } from '@/quiz/session';
 import { brand, ground } from '@/theme/colors';
 import { BanCircleIcon, CheckCircleIcon, CloseIcon, ShuffleIcon } from '@/ui/icons';
 import { MoonMark } from '@/ui/MoonMark';
+import { Toast, useToast } from '@/ui/Toast';
 
 /**
  * The three picks, being built a section at a time. Right now: the carousel and the
@@ -129,6 +132,9 @@ const COMMIT_VELOCITY = 420;
 /** Resistance past the first and last card, so the ends feel like ends. */
 const RUBBER = 0.32;
 
+/** The mark and label on a card that is out of play. Quiet — it is not an alert. */
+const DISMISSED_INK = 'rgba(255,255,255,0.72)';
+
 /**
  * Web only. A wheel is not a gesture: one two-finger flick on a trackpad arrives as a
  * burst of events that ramps up, peaks, and then decays through macOS momentum for the
@@ -195,6 +201,9 @@ function PosterFallback({ title, year }: { title: string; year: number | null })
   );
 }
 
+/** How a card that is out of play was taken out of it. */
+type Dismissal = 'watched' | 'disliked';
+
 function Card({
   pick,
   index,
@@ -202,6 +211,7 @@ function Card({
   stride,
   width,
   reduceMotion,
+  dismissedAs,
 }: {
   pick: Pick;
   index: number;
@@ -210,6 +220,8 @@ function Card({
   stride: number;
   width: number;
   reduceMotion: boolean;
+  /** Set once the user has said "seen it" or "not for me" about this one. */
+  dismissedAs?: Dismissal;
 }) {
   const style = useAnimatedStyle(() => {
     if (reduceMotion) return {};
@@ -245,6 +257,33 @@ function Card({
           pointerEvents="none"
         />
       )}
+
+      {/*
+        OUT OF PLAY, BUT STILL ON SCREEN. Adam's rule: rejecting a movie does not pull a
+        replacement in behind it — the card greys out and stays, and only when all three
+        have gone does the app serve three more.
+
+        The scrim is deliberately not opaque. Half the point of leaving the card there is
+        that you can still see WHICH movie you turned down, so the poster has to read
+        through it.
+
+        The mark repeats the icon on the button that was just pressed, and the label says
+        which one — because the two mean very different things. "Seen it" adds a movie to
+        your library; "Not for me" can take a whole franchise out of the app. Those should
+        never look the same afterwards.
+      */}
+      {dismissedAs ? (
+        <View style={styles.scrim} pointerEvents="none">
+          {dismissedAs === 'watched' ? (
+            <CheckCircleIcon size={34} color={DISMISSED_INK} />
+          ) : (
+            <BanCircleIcon size={34} color={DISMISSED_INK} />
+          )}
+          <Text style={styles.scrimLabel}>
+            {dismissedAs === 'watched' ? 'Seen it' : 'Not for me'}
+          </Text>
+        </View>
+      ) : null}
     </Animated.View>
   );
 }
@@ -264,6 +303,36 @@ export default function Picks() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [shuffling, setShuffling] = useState(false);
+  const [committing, setCommitting] = useState(false);
+  const [acting, setActing] = useState(false);
+  const { toast, announce } = useToast();
+
+  /**
+   * The cards the user has finished with, by id.
+   *
+   * Adam's rule, 2026-09-07: rejecting a movie does NOT pull a replacement in behind it.
+   * The card greys out and stays on screen, and only when all three are gone does the app
+   * serve three more.
+   *
+   * The reason is cost, and it is a better reason than it first looks. One AI call returns
+   * NINE picks, so a set of three is a third of a call. Refilling one slot at a time spends
+   * a stored pick every time someone rejects one movie and then watches another from the
+   * same set — a pick that was paid for and never seen. Batching only ever spends when all
+   * three were genuinely rejected, which makes one AI call exactly three sets of three.
+   */
+  const [dismissed, setDismissed] = useState<Record<string, Dismissal>>({});
+  /**
+   * The movie from THIS set that is currently pending, if any.
+   *
+   * Adam's rule: pending means "the one I chose tonight", so there is only ever one. Back
+   * out of the watching screen, choose a different card, and the first commitment is
+   * cleared rather than left behind as a second open question to be asked about tomorrow.
+   *
+   * Scoped to this set on purpose. A movie left pending from a previous night is a real
+   * unanswered question and belongs to the six-hour prompt — clearing that too would mean
+   * the app never asks about it.
+   */
+  const [committed, setCommitted] = useState<string | null>(null);
 
   // Wider card, and the height follows from POSTER_RATIO. The ceiling is the peeking
   // neighbours: at 0.72 about 38pt of the next poster still shows either side, which is
@@ -466,34 +535,30 @@ export default function Picks() {
   }));
 
   /**
-   * Builds the set. ONE AI call returns nine picks; three are shown and the rest are
-   * stored on quiz_session, which is what makes the first two shuffles free.
+   * Receives the set. THE AI CALL NO LONGER HAPPENS HERE — /loading spends it, because the
+   * wait is where the ad runs and the screen showing the ad has to own the wait. By the
+   * time anyone arrives on this screen the nine picks already exist; all that is left is
+   * the service branding, which is a single cheap lookup.
    *
-   * The answers arrive from the quiz through pending-quiz rather than the address bar.
-   * Landing here without them — a reload, or a deep link — means there is no set to
-   * build, so the user goes back to the questions instead of being shown nothing.
+   * Landing here without a set — a reload, or a deep link — means there is nothing to
+   * show, so the user goes back to the questions rather than being served a blank screen
+   * or, worse, silently charged another AI call.
    */
   useEffect(() => {
     if (!userId) return;
-    const answers = takePendingAnswers();
-    if (!answers) {
+    const set = takePendingSet();
+    if (!set) {
       router.replace('/quiz');
       return;
     }
 
     let live = true;
     (async () => {
-      try {
-        const set = await startQuiz(answers);
-        if (!live) return;
-        setSessionId(set.sessionId);
-        setPicks(await withBranding(set.suggestions));
-        setStatus(set.suggestions.length === 0 ? 'empty' : 'ready');
-      } catch (e) {
-        if (!live) return;
-        setError(e instanceof Error ? e.message : 'Could not build your picks.');
-        setStatus('error');
-      }
+      const branded = await withBranding(set.suggestions);
+      if (!live) return;
+      setSessionId(set.sessionId);
+      setPicks(branded);
+      setStatus(set.suggestions.length === 0 ? 'empty' : 'ready');
     })();
 
     return () => {
@@ -514,16 +579,134 @@ export default function Picks() {
       const set = await refreshPicks(sessionId);
       if (set.suggestions.length > 0) {
         setPicks(await withBranding(set.suggestions));
+        setDismissed({});
         setActive(0);
         index.value = 0;
         position.value = withTiming(0, { duration: 220 });
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not shuffle.');
+      // The toast, NOT setError: `error` is only rendered while status !== 'ready', so on
+      // a live screen it wrote to a variable nothing reads — a failed shuffle looked
+      // exactly like a button that does nothing.
+      announce(e instanceof Error ? e.message : 'Could not shuffle.');
     } finally {
       setShuffling(false);
     }
   }
+
+  /**
+   * "Watch tonight", Flow 5 step 1: the movie goes pending and the watching screen opens.
+   *
+   * push rather than replace, so this screen stays mounted underneath. That is what lets
+   * the X on the watching screen come back to the same carousel, on the same card, with
+   * `committed` intact — which is what the second-commitment rule above needs to work.
+   */
+  async function watchTonight() {
+    const pick = picks[active];
+    if (!userId || !pick || committing) return;
+    setCommitting(true);
+    try {
+      // Clear first: if this write fails the user is left with the old commitment, which
+      // is truthful. Doing it the other way round could leave two pending at once.
+      if (committed && committed !== pick.id) await clearPending(userId, committed);
+      // The reason travels with the commitment. The watching screen cannot reach the quiz
+      // session that produced it — see markPending.
+      await markPending(userId, pick.id, pick.why);
+      setCommitted(pick.id);
+      router.push({ pathname: '/watching', params: { id: pick.id } });
+    } catch (e) {
+      announce(e instanceof Error ? e.message : 'Could not save that. Try again.', pick.poster_url);
+    } finally {
+      setCommitting(false);
+    }
+  }
+
+  /**
+   * Three more, once all three have been turned down.
+   *
+   * This is refreshPicks — the same call shuffle makes — because it is the same act: serve
+   * the next slice of the nine already paid for, and only reach for the AI when those run
+   * out. There is deliberately no second path for "replace one card".
+   *
+   * It also cannot hand back a sequel to something just dismissed. The nine came from one
+   * suggest_candidates call, which had already collapsed every franchise to a single entry
+   * before the model ever saw the list.
+   */
+  async function nextThree() {
+    if (!sessionId) return;
+    setStatus('loading');
+    try {
+      const set = await refreshPicks(sessionId);
+      if (set.suggestions.length === 0) {
+        setStatus('empty');
+        return;
+      }
+      setPicks(await withBranding(set.suggestions));
+      setDismissed({});
+      setActive(0);
+      index.value = 0;
+      // Straight to zero rather than animated: the whole strip is being replaced, so there
+      // is nothing for a glide to show.
+      position.value = 0;
+      setStatus('ready');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not find three more.');
+      setStatus('error');
+    }
+  }
+
+  /**
+   * "Seen it" and "Not for me" — the two ways of saying not this one.
+   *
+   * The write lands immediately rather than being held until the set is finished. Someone
+   * who taps "seen it" and closes the app has still seen it, and a batch that only commits
+   * at the end would lose that.
+   */
+  async function dismiss(kind: Dismissal) {
+    const pick = picks[active];
+    if (!userId || !pick || acting || dismissed[pick.id]) return;
+    setActing(true);
+    try {
+      if (kind === 'watched') {
+        // Flow 3 Path B. markWatched already exists for the Library's own "mark as
+        // watched" — the same write, so it is reused rather than written again.
+        await markWatched(userId, pick.id);
+      } else {
+        // "Not for me" on a movie they had already committed to — tap Watch tonight, back
+        // out of the watching screen, then reject it. Without this the row stays PENDING
+        // while also being suppressed, and six hours later the app asks "did you watch
+        // this?" about a movie the user has just said no to.
+        //
+        // Unconditional rather than guarded on `committed`, because it is scoped to
+        // state = 'pending' in the query and is therefore a no-op on anything else. The
+        // 'watched' branch needs no equivalent: markWatched's upsert already overwrites
+        // the state and nulls pending_since.
+        await clearPending(userId, pick.id);
+
+        const s = await suppress(pick.id, 'disliked');
+        // ONLY when a franchise went. The grey card already says a single movie is gone,
+        // so a toast repeating that is noise — but rule 4 can take eight more that the
+        // user never sees leave, and nothing else on screen would say so.
+        if (s.count > 1 && s.seriesLabel) {
+          announce(`Got it. We won't show anything from ${s.seriesLabel} again.`, pick.poster_url);
+        }
+      }
+
+      // A movie marked watched is no longer pending, so there is no commitment left to
+      // clear if they later choose a different card.
+      if (committed === pick.id) setCommitted(null);
+
+      const next = { ...dismissed, [pick.id]: kind };
+      if (Object.keys(next).length >= picks.length) await nextThree();
+      else setDismissed(next);
+    } catch (e) {
+      announce(e instanceof Error ? e.message : 'Could not save that. Try again.', pick.poster_url);
+    } finally {
+      setActing(false);
+    }
+  }
+
+  const activeDismissed = picks[active] ? dismissed[picks[active].id] : undefined;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 16 }]}>
@@ -637,6 +820,7 @@ export default function Picks() {
                 stride={stride}
                 width={cardWidth}
                 reduceMotion={reduceMotion}
+                dismissedAs={dismissed[pick.id]}
               />
             ))}
           </Animated.View>
@@ -690,62 +874,82 @@ export default function Picks() {
           </Text>
 
           {/*
-            The decision the whole screen exists to get to, so it is the only filled
-            element below the poster and nothing competes with it.
+            THE ROW STAYS, THE BUTTON GOES. Adam's call, 2026-09-07, after seeing the first
+            attempt replace all three controls with a single line: that read as the tap
+            having done nothing.
 
-            NOT WIRED YET. Per Flow 5 this marks the movie pending and opens the
-            watching-tonight screen, and neither of those is built — see open item 16.
-            It is deliberately left without an onPress rather than given one that quietly
-            does nothing, so it cannot be mistaken for working.
+            So a dismissed card keeps both actions where they were — the one you chose
+            inverts to a solid disc, the other dims out — and only "Watch tonight"
+            disappears, because it is the one control that would be an outright lie. The
+            two icons carry the state, in the same place your finger just was.
           */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Watch tonight"
-            style={({ pressed }) => [styles.watch, pressed && styles.watchPressed]}
-          >
-            {/*
-              The mark sits where the reference puts its play triangle — and this one
-              already contains a play triangle, so it reads as both at once. Drawn, not
-              shipped, so it takes the button's white directly.
+          {!activeDismissed ? (
+            <Pressable
+              onPress={watchTonight}
+              disabled={committing}
+              accessibilityRole="button"
+              accessibilityLabel="Watch tonight"
+              style={({ pressed }) => [styles.watch, pressed && styles.watchPressed]}
+            >
+              {/*
+                The mark sits where the reference puts its play triangle — and this one
+                already contains a play triangle, so it reads as both at once. Drawn, not
+                shipped, so it takes the button's white directly.
 
-              26 rather than something nearer the 16pt label because the artwork fills
-              only about 60% of its own viewBox; 26 puts the visible crescent at roughly
-              16pt, level with the label rather than dwarfed by it.
-            */}
-            <MoonMark size={26} color={brand.onPrimary} />
-            <Text style={styles.watchLabel}>Watch tonight</Text>
-          </Pressable>
+                26 rather than something nearer the 16pt label because the artwork fills
+                only about 60% of its own viewBox; 26 puts the visible crescent at roughly
+                16pt, level with the label rather than dwarfed by it.
+              */}
+              <MoonMark size={26} color={brand.onPrimary} />
+              <Text style={styles.watchLabel}>Watch tonight</Text>
+            </Pressable>
+          ) : null}
 
           {/*
-            The reference's My List / Rate / Share row: icon over label, evenly pitched
-            and anchored to the same left gutter as everything above it.
+            The reference's My List / Rate / Share row: icon over label, evenly pitched and
+            anchored to the same left gutter as everything above it.
 
-            Both are quiet on purpose. They are the two ways of saying "not this one",
-            and neither should read as loudly as the red button they sit under.
+            Both are quiet on purpose. They are the two ways of saying "not this one", and
+            neither should read as loudly as the red button they sit under.
 
-            NOT WIRED, like the button above. "Seen it" is Flow 3 Path B, which marks the
-            movie watched and replaces THAT ONE SLOT rather than all three; "Not for me"
-            writes a user_suppression row. Both need a replacement pick, so both wait on
-            the Edge Function. Wording is a placeholder and Adam's to settle.
+            Neither pulls a replacement in behind it. The card greys out and stays, and
+            three more arrive only once all three have gone — see `dismissed`.
           */}
-          <View style={styles.actions}>
+          <View style={[styles.actions, activeDismissed ? styles.actionsAlone : null]}>
             <Pressable
+              onPress={() => dismiss('watched')}
+              disabled={acting || activeDismissed !== undefined}
               accessibilityRole="button"
+              accessibilityState={{ selected: activeDismissed === 'watched' }}
               accessibilityLabel="Seen it"
-              style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
+              style={({ pressed }) => [
+                styles.action,
+                pressed && styles.actionPressed,
+                // Dimmed only when the OTHER answer was the one given. The chosen one
+                // stays at full strength — it is the state of the card now, not a
+                // disabled control.
+                activeDismissed && activeDismissed !== 'watched' && styles.actionOff,
+              ]}
             >
               {/* The same glyph the library sheet gives "Mark as watched" — it is the
                   same act, so it should not be a different symbol. */}
-              <CheckCircleIcon size={26} color="#fff" />
+              <CheckCircleIcon size={26} color="#fff" filled={activeDismissed === 'watched'} />
               <Text style={styles.actionLabel}>Seen it</Text>
             </Pressable>
 
             <Pressable
+              onPress={() => dismiss('disliked')}
+              disabled={acting || activeDismissed !== undefined}
               accessibilityRole="button"
+              accessibilityState={{ selected: activeDismissed === 'disliked' }}
               accessibilityLabel="Not for me"
-              style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
+              style={({ pressed }) => [
+                styles.action,
+                pressed && styles.actionPressed,
+                activeDismissed && activeDismissed !== 'disliked' && styles.actionOff,
+              ]}
             >
-              <BanCircleIcon size={26} color="#fff" />
+              <BanCircleIcon size={26} color="#fff" filled={activeDismissed === 'disliked'} />
               <Text style={styles.actionLabel}>Not for me</Text>
             </Pressable>
           </View>
@@ -766,6 +970,12 @@ export default function Picks() {
         ) : null}
       </ScrollView>
       )}
+
+      {/*
+        Outside the ScrollView so it stays put while the body moves under it. No tab bar on
+        this screen, so it sits closer to the bottom than the app shell's does.
+      */}
+      <Toast toast={toast} bottom={insets.bottom + 24} />
     </View>
   );
 }
@@ -865,7 +1075,13 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', marginTop: 22 },
   // A fixed column width is what puts the labels on an even pitch and centres each one
   // under its own icon, however different the two labels' lengths are.
+  // Without the red button above it the row would sit 22pt under the meta line, which is
+  // tighter than anything else on the screen. This puts it roughly where the button's own
+  // top edge was, so the block does not collapse upward when a card is dismissed.
+  actionsAlone: { marginTop: 30 },
   action: { width: 92, alignItems: 'center', gap: 7, paddingVertical: 4 },
+  // The answer NOT given. Dim enough to read as unavailable, not so dim it disappears.
+  actionOff: { opacity: 0.3 },
   actionPressed: { opacity: 0.6 },
   actionLabel: { color: '#fff', fontSize: 12.5, fontWeight: '600' },
 
@@ -879,6 +1095,20 @@ const styles = StyleSheet.create({
   whyHeading: { color: '#fff', fontSize: 13, fontWeight: '700', letterSpacing: 0.2 },
   // A shade brighter than the plot: this is the part actually worth reading.
   whyBody: { color: '#C8C8C8', fontSize: 14.5, lineHeight: 21, marginTop: 8 },
+
+  // Not opaque: seeing WHICH movie you turned down is half the reason the card stays.
+  scrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(18,18,18,0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  scrimLabel: { color: DISMISSED_INK, fontSize: 14, fontWeight: '600' },
 
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 7, marginTop: 20 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#3A3A3A' },

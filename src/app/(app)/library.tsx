@@ -36,6 +36,7 @@ import {
   type LibraryState,
 } from '@/lib/library';
 import { brand, ground } from '@/theme/colors';
+import { Toast, useToast } from '@/ui/Toast';
 import {
   CheckCircleIcon,
   CloseIcon,
@@ -105,11 +106,6 @@ type SheetState =
   | { kind: 'add'; movie: CatalogMovie }
   | null;
 
-type ToastState = { text: string; posterUrl: string | null } | null;
-
-/** Long enough to read a short line, short enough not to sit over the grid. */
-const TOAST_MS = 2600;
-
 export default function Library() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -126,16 +122,8 @@ export default function Library() {
   const [results, setResults] = useState<CatalogMovie[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
-  const [toast, setToast] = useState<ToastState>(null);
   const field = useRef<TextInput>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-    },
-    [],
-  );
+  const { toast, announce } = useToast();
 
   useEffect(() => {
     if (!userId) return;
@@ -213,13 +201,6 @@ export default function Library() {
     libraryMovies(userId)
       .then(setMovies)
       .catch(() => {});
-  }
-
-  /** Replaces whatever is showing, so a quick second action does not queue behind one. */
-  function announce(text: string, posterUrl: string | null) {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ text, posterUrl });
-    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
   }
 
   async function remove(movie: LibraryMovie) {
@@ -788,65 +769,6 @@ function Sheet({
   );
 }
 
-/**
- * Spotify's confirmation strip: white, low, and gone on its own. It says what happened
- * rather than asking anything, so it never takes a tap and never blocks one — the poster
- * is what identifies the movie, exactly as the album art does there.
- */
-function Toast({ toast, bottom }: { toast: ToastState; bottom: number }) {
-  const reduceMotion = useReducedMotion();
-  const [shown, setShown] = useState<ToastState>(toast);
-  const open = useSharedValue(0);
-
-  useEffect(() => {
-    if (toast) {
-      setShown(toast);
-      open.value = reduceMotion
-        ? 1
-        : withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) });
-      return;
-    }
-    if (reduceMotion) {
-      open.value = 0;
-      setShown(null);
-      return;
-    }
-    open.value = withTiming(0, { duration: 180, easing: Easing.in(Easing.quad) }, (done) => {
-      if (done) runOnJS(setShown)(null);
-    });
-  }, [toast, reduceMotion, open]);
-
-  const style = useAnimatedStyle(() => ({
-    opacity: open.value,
-    transform: [{ translateY: (1 - open.value) * 14 }],
-  }));
-
-  if (!shown) return null;
-
-  return (
-    <Animated.View
-      style={[styles.toast, { bottom }, style]}
-      // Nothing to tap, and it must never swallow a tap meant for the grid under it.
-      pointerEvents="none"
-      accessibilityLiveRegion="polite"
-    >
-      <View style={styles.toastPoster}>
-        {shown.posterUrl ? (
-          <Image
-            source={{ uri: shown.posterUrl }}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            accessible={false}
-          />
-        ) : null}
-      </View>
-      <Text style={styles.toastText} numberOfLines={1}>
-        {shown.text}
-      </Text>
-    </Animated.View>
-  );
-}
-
 function Empty({
   loading,
   searching,
@@ -1117,27 +1039,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   confirmGoLabel: { color: '#000', fontSize: 15, fontWeight: '700' },
-
-  toast: {
-    position: 'absolute',
-    left: PAGE,
-    right: PAGE,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-  },
-  toastPoster: {
-    width: 30,
-    height: 30 * POSTER_RATIO,
-    borderRadius: 3,
-    overflow: 'hidden',
-    backgroundColor: '#DDD',
-  },
-  toastText: { flex: 1, color: '#000', fontSize: 14.5, fontWeight: '600' },
 
   empty: { alignItems: 'center', paddingTop: 64, paddingHorizontal: 24 },
   emptyShelf: { alignItems: 'center' },

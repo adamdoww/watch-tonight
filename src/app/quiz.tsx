@@ -111,7 +111,9 @@ export default function Quiz() {
     // with the user because the picks screen is what actually spends the AI call.
     if (step + 1 >= total) {
       setPendingAnswers(final ?? answers);
-      router.replace('/picks');
+      // /loading, not /picks: the loading screen spends the AI call now, because the wait
+      // is where the ad lives and the screen showing the ad has to own the wait.
+      router.replace('/loading');
     } else setStep(step + 1);
   }
 

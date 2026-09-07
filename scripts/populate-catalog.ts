@@ -13,6 +13,7 @@
  *   npm run catalog:populate -- --country=IT --max-requests=200   # resumes
  *   npm run catalog:populate -- --country=IT --restart            # ignores the checkpoint
  *   npm run catalog:populate -- --country=IT --languages=en,it    # subset
+ *   npm run catalog:populate -- --country=IT --rating-min=66      # only what can surface
  */
 import { catalogsFor, LANGUAGE_WHITELIST, parseArgs, SUPPORTED_COUNTRIES } from './lib/config';
 import { upsertShows } from './lib/catalog';
@@ -24,6 +25,18 @@ async function main() {
   const country = (args.country ?? SUPPORTED_COUNTRIES[0]).toUpperCase();
   const maxRequests = Number(args['max-requests'] ?? 200);
   const restart = args.restart === 'true';
+  /**
+   * Only fetch movies rated at or above this. Narrows the pass to the part of the catalog
+   * that can actually surface, at a fraction of the requests.
+   *
+   * Adam, 2026-09-07, on why this matters more than it looks: Italy is a development
+   * fixture he is leaving in days, so paying ~700 requests to language-tag 15,535 Italian
+   * titles spends quota that the UK and US launch populate will need. rating_min 66 is the
+   * floor of the 2,000 effect-scored movies — the only ones that can reach a shortlist,
+   * since an unscored movie takes the -5 no-match penalty — and covers all 2,000 in about
+   * 116 requests.
+   */
+  const ratingMin = args['rating-min'] ? Number(args['rating-min']) : undefined;
 
   const { data: services, error: svcErr } = await db
     .from('country_service')
@@ -72,7 +85,9 @@ async function main() {
 
   console.log(
     `\nPopulating ${country} across ${catalogs.length} catalogs.\n` +
-      `Languages: ${languages.join(', ')}   cap ${maxRequests} requests.\n`,
+      `Languages: ${languages.join(', ')}   cap ${maxRequests} requests.` +
+        (ratingMin !== undefined ? `   rating >= ${ratingMin}` : '') +
+        '\n',
   );
 
   // Skip languages already finished before the checkpoint.
@@ -92,6 +107,7 @@ async function main() {
           catalogs,
           language,
           cursor,
+          ratingMin,
         });
         const counts = await upsertShows(
           page.shows ?? [],

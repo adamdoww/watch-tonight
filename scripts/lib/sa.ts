@@ -14,6 +14,14 @@ export type StreamingOption = {
   service: { id: string; name: string; imageSet?: Record<string, string> };
   type: 'subscription' | 'free' | 'rent' | 'buy' | 'addon';
   expiresOn?: number | null; // unix seconds
+  /**
+   * The title's page inside the provider. An ordinary https URL, and that is the point —
+   * the providers register these hosts as universal/app links, so opening one lands in the
+   * native app when it is installed.
+   */
+  link?: string | null;
+  /** Straight into playback. Only some options carry one. */
+  videoLink?: string | null;
 };
 
 export type Show = {
@@ -29,7 +37,12 @@ export type Show = {
   runtime?: number | null;
   rating?: number | null;
   genres?: Genre[];
-  imageSet?: { verticalPoster?: Record<string, string> };
+  imageSet?: {
+    verticalPoster?: Record<string, string>;
+    // Measured 2026-08-31: 1080x607 or 1080x810. Arrives in the same response the populate
+    // already pays for, so capturing it costs no extra requests.
+    horizontalBackdrop?: Record<string, string>;
+  };
   streamingOptions?: Record<string, StreamingOption[]>;
 };
 
@@ -94,8 +107,32 @@ export class StreamingAvailability {
     return this.get<Genre[]>('/genres', {});
   }
 
+  /**
+   * One show by id. Costs ONE request, which is the point: it exists so a single movie can
+   * be refreshed without paying for a whole populate pass. The full catalog must still go
+   * through searchFilters — 15,535 of these would be fifteen times the monthly quota.
+   */
+  show(id: string) {
+    return this.get<Show>(`/shows/${encodeURIComponent(id)}`, {});
+  }
+
   /** Initial catalog population. Movies only. 20 shows per page. */
-  searchFilters(args: { country: string; catalogs: string[]; language?: string; cursor?: string }) {
+  searchFilters(args: {
+    country: string;
+    catalogs: string[];
+    language?: string;
+    cursor?: string;
+    /**
+     * Lower bound on the show's aggregated 0-100 rating.
+     *
+     * The reason this exists is quota. /shows/{id} takes ONE id per request and there is no
+     * batch endpoint, so refreshing a named set of 2,000 movies costs 2,000 requests —
+     * worse than re-populating the whole catalog. Narrowing the SEARCH instead keeps the
+     * ~20-movies-per-request rate, which is the only way a targeted pass is cheaper than a
+     * full one.
+     */
+    ratingMin?: number;
+  }) {
     return this.get<{ shows: Show[]; hasMore: boolean; nextCursor?: string }>(
       '/shows/search/filters',
       {
@@ -103,6 +140,7 @@ export class StreamingAvailability {
         show_type: 'movie',
         catalogs: args.catalogs.join(','),
         show_original_language: args.language,
+        rating_min: args.ratingMin?.toString(),
         cursor: args.cursor,
       },
     );

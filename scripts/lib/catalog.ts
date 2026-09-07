@@ -12,6 +12,26 @@ function posterUrl(show: Show): string | null {
   return Object.values(p)[0] ?? null;
 }
 
+/**
+ * The largest horizontal backdrop offered, unlike the poster which is pinned to w480.
+ *
+ * Biggest-wins here because of where it is used: the watching screen runs it across the
+ * full width of the phone, and at 1080 that is about a 1.1x upscale on a 3x display —
+ * essentially sharp. Anything smaller and it looks like the blurred poster it replaced.
+ *
+ * Sorted numerically rather than by a fixed list, because the widths on offer vary per
+ * show and a hardcoded order silently picks a small one whenever the expected key is
+ * missing.
+ */
+function backdropUrl(show: Show): string | null {
+  const b = show.imageSet?.horizontalBackdrop;
+  if (!b) return null;
+  const widest = Object.keys(b)
+    .filter((k) => /^w\d+$/.test(k))
+    .sort((a, z) => Number(z.slice(1)) - Number(a.slice(1)))[0];
+  return (widest && b[widest]) ?? Object.values(b)[0] ?? null;
+}
+
 function chunk<T>(rows: T[], size = CHUNK): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
@@ -50,6 +70,7 @@ export async function upsertShows(
     runtime: s.runtime ?? null,
     rating: s.rating ?? null,
     poster_url: posterUrl(s),
+    backdrop_url: backdropUrl(s),
     // Only known when the row came from a language-filtered search; left untouched
     // otherwise so an incremental sync never blanks it.
     ...(language ? { original_language: language } : {}),
@@ -83,7 +104,15 @@ export async function upsertShows(
   // type more than once (different addons), which would break a single upsert batch.
   const availByKey = new Map<string, Record<string, unknown>>();
   for (const s of movies) {
-    for (const opt of s.streamingOptions?.[country] ?? []) {
+    // Case-insensitive on purpose. The API keys streamingOptions by LOWERCASE country
+    // ('it'), while country_code in the database is uppercase — so this function has been
+    // taking a lowercased country from populate-catalog and an uppercased one would return
+    // nothing, silently, with no error and no rows. It cost a debugging round on
+    // 2026-09-07 when a new caller passed 'IT'. Look it up both ways rather than leaving a
+    // trap that only shows up as missing data.
+    const options =
+      s.streamingOptions?.[country] ?? s.streamingOptions?.[country.toLowerCase()] ?? [];
+    for (const opt of options) {
       if (!STORED_TYPES.has(opt.type)) continue;
       if (!supportedServiceIds.has(opt.service.id)) continue;
       const key = `${s.id}|${opt.service.id}|${country}|${opt.type}`;
@@ -93,6 +122,10 @@ export async function upsertShows(
         country_code: country.toUpperCase(),
         type: opt.type,
         expires_at: opt.expiresOn ? new Date(opt.expiresOn * 1000).toISOString() : null,
+        // Universal/app links — see the deep_links migration. Free: they arrive in the
+        // response the populate already pays for.
+        link: opt.link ?? null,
+        video_link: opt.videoLink ?? null,
         synced_at: new Date().toISOString(),
       });
     }

@@ -29,6 +29,7 @@
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
     "react-native-gesture-handler": "~2.32.0",
+    "react-native-google-mobile-ads": "^16.5.0",
     "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
@@ -44,6 +45,7 @@
     "dotenv": "^17.2.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~57.0.2",
+    "patch-package": "^8.0.1",
     "tsx": "^4.20.0",
     "typescript": "~6.0.3"
   },
@@ -54,6 +56,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
+    "postinstall": "patch-package",
     "catalog:populate": "tsx scripts/populate-catalog.ts",
     "catalog:sync": "tsx scripts/sync-catalog.ts",
     "catalog:bootstrap": "tsx scripts/bootstrap-services.ts",
@@ -63,6 +66,8 @@
     "catalog:enrich": "tsx scripts/enrich-catalog.ts",
     "catalog:effects": "tsx scripts/score-effects.ts",
     "catalog:posters": "tsx scripts/check-posters.ts",
+    "demo:flow5": "tsx scripts/demo-flow5.ts",
+    "verify:flow5": "tsx scripts/verify-flow5.ts",
     "catalog:series": "tsx scripts/fetch-series.ts"
   },
   "private": true

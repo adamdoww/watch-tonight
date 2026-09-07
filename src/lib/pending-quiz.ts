@@ -1,3 +1,4 @@
+import type { PickSet } from '@/lib/quiz';
 import type { QuizAnswers } from '@/quiz/questions';
 
 /**
@@ -25,4 +26,28 @@ export function takePendingAnswers(): QuizAnswers | null {
   const a = pending;
   pending = null;
   return a;
+}
+
+/**
+ * The finished set, handed from the LOADING screen to the picks screen.
+ *
+ * The AI call used to live on the picks screen. It moved to /loading when that screen
+ * became the ad slot: the wait is the product being sold, so the screen that shows the ad
+ * has to be the screen that owns the wait. Picks now receives a set that already exists.
+ *
+ * Same module-state reasoning as the answers above, and the same honest failure: a reloaded
+ * picks screen finds nothing here and sends the user back to the questions rather than
+ * silently spending another AI call.
+ */
+let pendingSet: PickSet | null = null;
+
+export const setPendingSet = (s: PickSet) => {
+  pendingSet = s;
+};
+
+/** Reads and clears. */
+export function takePendingSet(): PickSet | null {
+  const s = pendingSet;
+  pendingSet = null;
+  return s;
 }

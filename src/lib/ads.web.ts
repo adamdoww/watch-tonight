@@ -1,0 +1,18 @@
+/**
+ * Ads on web: there are none, and there cannot be.
+ *
+ * `react-native-google-mobile-ads` is a native module. Importing it under
+ * react-native-web does not degrade gracefully — it throws — so this stub stands in and
+ * Metro resolves it first, the same `.web` fork DateField and ProgressiveBlur already use.
+ *
+ * This is not a temporary gap. Web is where the app is developed and the loading screen
+ * was designed; ads only ever appear in a native build on a device. A loading screen that
+ * looked right only when an ad loaded would therefore be untestable in the place it is
+ * actually worked on — which is the main reason the screen underneath is designed to stand
+ * on its own rather than to frame an advertisement.
+ */
+export const adsSupported = false;
+
+export function showLoadingAd(): Promise<'shown' | 'skipped'> {
+  return Promise.resolve('skipped');
+}

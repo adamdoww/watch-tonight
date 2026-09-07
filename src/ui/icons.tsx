@@ -90,6 +90,22 @@ export function ChevronLeftIcon({ size = 24, color = '#fff' }: { size?: number; 
   );
 }
 
+/** Forward, on the loading screen's continue control. The mirror of ChevronLeftIcon. */
+export function ChevronRightIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d="M9.8 6.5 15.3 12l-5.5 5.5"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </Svg>
+  );
+}
+
 /** Clears the search field. */
 export function CloseIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
   return (
@@ -145,13 +161,25 @@ export function MinusCircleIcon({ size = 24, color = '#fff' }: { size?: number; 
 }
 
 /** Puts a search result into the library. The search-side counterpart to the (i). */
-export function PlusCircleIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+export function PlusCircleIcon({
+  size = 24,
+  color = '#fff',
+  filled = false,
+  knockout = GROUND,
+}: CircleIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Circle cx="12" cy="12" r="9.5" stroke={color} strokeWidth={1.9} fill="none" />
+      <Circle
+        cx="12"
+        cy="12"
+        r="9.5"
+        stroke={color}
+        strokeWidth={1.9}
+        fill={filled ? color : 'none'}
+      />
       <Path
         d="M12 7.6v8.8M7.6 12h8.8"
-        stroke={color}
+        stroke={filled ? knockout : color}
         strokeWidth={1.9}
         strokeLinecap="round"
         fill="none"
@@ -160,14 +188,45 @@ export function PlusCircleIcon({ size = 24, color = '#fff' }: { size?: number; c
   );
 }
 
+/**
+ * The ground these icons are knocked out against when `filled` is set. Their own file
+ * rather than an import from the theme: this is the colour of the screen BEHIND the mark,
+ * not a brand value, and every screen that uses a filled icon so far sits on it.
+ */
+const GROUND = '#121212';
+
+type CircleIconProps = {
+  size?: number;
+  color?: string;
+  /**
+   * Inverts the mark: the disc fills with `color` and the glyph is cut out of it in
+   * `knockout`. Used for a state that has been CHOSEN rather than one being offered —
+   * an outline says "you could", a solid says "you did".
+   */
+  filled?: boolean;
+  knockout?: string;
+};
+
 /** Settles a pending movie: yes, it got watched. */
-export function CheckCircleIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+export function CheckCircleIcon({
+  size = 24,
+  color = '#fff',
+  filled = false,
+  knockout = GROUND,
+}: CircleIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Circle cx="12" cy="12" r="9.4" stroke={color} strokeWidth={1.8} fill="none" />
+      <Circle
+        cx="12"
+        cy="12"
+        r="9.4"
+        stroke={color}
+        strokeWidth={1.8}
+        fill={filled ? color : 'none'}
+      />
       <Path
         d="M7.7 12.4 10.6 15.3 16.3 9"
-        stroke={color}
+        stroke={filled ? knockout : color}
         strokeWidth={1.8}
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -189,13 +248,25 @@ export function CheckCircleIcon({ size = 24, color = '#fff' }: { size?: number; 
  * weight beside CheckCircleIcon. The bar runs corner to corner across the circle at 45
  * degrees, meeting it exactly on the curve at both ends.
  */
-export function BanCircleIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+export function BanCircleIcon({
+  size = 24,
+  color = '#fff',
+  filled = false,
+  knockout = GROUND,
+}: CircleIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Circle cx="12" cy="12" r="9.4" stroke={color} strokeWidth={1.8} fill="none" />
+      <Circle
+        cx="12"
+        cy="12"
+        r="9.4"
+        stroke={color}
+        strokeWidth={1.8}
+        fill={filled ? color : 'none'}
+      />
       <Path
         d="M5.35 18.65 18.65 5.35"
-        stroke={color}
+        stroke={filled ? knockout : color}
         strokeWidth={1.8}
         strokeLinecap="round"
         fill="none"
