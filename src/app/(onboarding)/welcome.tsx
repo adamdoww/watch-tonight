@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppleSignInCancelled, isAppleAvailable, signInWithApple } from '@/lib/apple';
 import { isGoogleEnabled, signInWithGoogle } from '@/lib/google';
 import { brand } from '@/theme/colors';
 import { AppleMark } from '@/ui/AppleMark';
@@ -25,10 +26,15 @@ export default function Welcome() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [googleReady, setGoogleReady] = useState<boolean | null>(null);
+  const [appleReady, setAppleReady] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     void isGoogleEnabled().then(setGoogleReady);
+    // Asked rather than assumed from Platform.OS — whether the device can do it is the
+    // operating system's answer to give. False on web and Android, so the button is
+    // simply absent there rather than present and dead.
+    void isAppleAvailable().then(setAppleReady);
   }, []);
 
   async function onGoogle() {
@@ -41,6 +47,18 @@ export default function Welcome() {
       await signInWithGoogle();
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Google sign-in failed. Try again.');
+    }
+  }
+
+  async function onApple() {
+    setNotice(null);
+    try {
+      await signInWithApple();
+    } catch (e) {
+      // Backing out of Apple's sheet is an answer, not a failure. Saying anything here
+      // would be the app arguing with someone who just changed their mind.
+      if (e instanceof AppleSignInCancelled) return;
+      setNotice(e instanceof Error ? e.message : 'Apple sign-in failed. Try again.');
     }
   }
 
@@ -106,17 +124,19 @@ export default function Welcome() {
             <Text style={styles.outlinedLabel}>Continue with Google</Text>
           </Pressable>
 
-          <Pressable
-            onPress={() => setNotice('Apple sign-in is not built yet — the mark is here so you can see it.')}
-            accessibilityRole="button"
-            accessibilityLabel="Continue with Apple"
-            style={({ pressed }) => [styles.pill, styles.outlined, pressed && styles.pressed]}
-          >
-            <View style={styles.mark}>
-              <AppleMark size={28} />
-            </View>
-            <Text style={styles.outlinedLabel}>Continue with Apple</Text>
-          </Pressable>
+          {appleReady ? (
+            <Pressable
+              onPress={onApple}
+              accessibilityRole="button"
+              accessibilityLabel="Continue with Apple"
+              style={({ pressed }) => [styles.pill, styles.outlined, pressed && styles.pressed]}
+            >
+              <View style={styles.mark}>
+                <AppleMark size={28} />
+              </View>
+              <Text style={styles.outlinedLabel}>Continue with Apple</Text>
+            </Pressable>
+          ) : null}
 
           <Pressable
             onPress={() => router.push({ pathname: '/email', params: { mode: 'login' } })}

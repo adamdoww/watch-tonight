@@ -406,7 +406,13 @@ function ServicesSheet({
           </Pressable>
         </View>
 
-        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+        {/*
+          The padding lives HERE, on the content, not on the ScrollView's frame — see the
+          note on `sheetRoot`. Moving it back up clips the checkmark again.
+        */}
+        <ScrollView
+          contentContainerStyle={[styles.sheetBody, { paddingBottom: insets.bottom + 24 }]}
+        >
           <ServiceGrid services={services} chosen={chosen} onToggle={(id) => void toggle(id)} />
           {error ? (
             <Text accessibilityLiveRegion="polite" style={styles.sheetError}>
@@ -593,13 +599,29 @@ const styles = StyleSheet.create({
   version: { color: 'rgba(255,255,255,0.28)', fontSize: 12.5, fontWeight: '500' },
 
   // ---- the services sheet ----
-  sheetRoot: { flex: 1, backgroundColor: ground, paddingHorizontal: PAGE },
+  /**
+   * ⚠ THE HORIZONTAL PADDING IS NOT ON THIS VIEW, AND MUST NOT GO BACK ON IT.
+   *
+   * A ScrollView on iOS is a UIScrollView with `clipsToBounds = YES`, so it clips content
+   * to its FRAME. Padding here shrinks that frame, which put the clip boundary 20pt inside
+   * the screen — and the selected-service badge, which deliberately overhangs its tile's
+   * corner, was cut by it on the right-hand column. Two earlier fixes missed because they
+   * changed the grid and the tile, neither of which was ever the boundary.
+   *
+   * `FormStep` already does it correctly, which is why the same grid never clipped during
+   * onboarding: it leaves the ScrollView full-width and puts the padding in
+   * `contentContainerStyle`. Same pattern here — the header carries its own, and the
+   * scrolling content carries its own.
+   */
+  sheetRoot: { flex: 1, backgroundColor: ground },
+  sheetBody: { paddingHorizontal: PAGE },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 16,
     paddingBottom: 14,
+    paddingHorizontal: PAGE,
   },
   sheetTitle: { flex: 1, color: '#fff', fontSize: 24, fontWeight: '600', letterSpacing: -0.3 },
   done: { paddingVertical: 4, paddingLeft: 8 },

@@ -44,7 +44,6 @@ import {
   MinusCircleIcon,
   PlusCircleIcon,
   SearchIcon,
-  SparkleIcon,
   TickIcon,
 } from '@/ui/icons';
 
@@ -64,9 +63,9 @@ import {
  * actions are things you do to your library, and a catalog result is not in it yet.
  *
  * Adding, removing and settling a pending movie are wired, each behind a confirm in the
- * same panel and each announced by a toast. "Find a movie like this one" is not — Flow 2
- * runs on the quiz questions, which are not approved. Opening a poster is Flow 1's
- * detail view, also not built.
+ * same panel and each announced by a toast. "Find a movie like this one" was removed
+ * rather than left inert — see the note at the actions sheet for what bringing it back
+ * needs. Opening a poster is Flow 1's detail view, also not built.
  */
 
 const PAGE = 12;
@@ -695,21 +694,21 @@ function Sheet({
           {shown.kind === 'actions' ? (
             <>
               {/*
-                Spec: the movie-based quiz "runs only on movies in watched state, not
-                pending", so a pending movie is not offered it.
+                "Find a movie like this one" USED TO SIT HERE, for watched movies only,
+                with no onPress. It is gone rather than finished: Flow 2 needs the quiz
+                Edge Function to accept a similar-to request, a loading route and a picks
+                variant, and none of that is built or specced. A menu item that does
+                nothing is worse than an absent one — it is the first thing an App Store
+                reviewer taps.
+
+                To bring it back, restore a `state === 'watched'` branch here rendering
+                SparkleIcon + the label. `pickSimilar` in `src/quiz/pick.ts` and
+                `npm run quiz:similar` are the engine half, and they already work.
+
+                The spec's rule still holds when it returns: the movie-based quiz "runs
+                only on movies in watched state, not pending".
               */}
-              {state === 'watched' ? (
-                <Pressable
-                  // Inert: Flow 2's questions are the unapproved set, so there is
-                  // nothing to send the user to yet.
-                  onPress={() => {}}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
-                >
-                  <SparkleIcon size={24} color="#fff" />
-                  <Text style={styles.actionLabel}>Find a movie like this one</Text>
-                </Pressable>
-              ) : (
+              {state === 'watched' ? null : (
                 <Pressable
                   onPress={onWatched}
                   accessibilityRole="button"

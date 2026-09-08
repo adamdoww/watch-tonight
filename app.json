@@ -9,7 +9,8 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.watchtonight.app"
+      "bundleIdentifier": "com.watchtonight.app",
+      "usesAppleSignIn": true
     },
     "android": {
       "package": "com.watchtonight.app",
@@ -35,7 +36,20 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "react-native-google-mobile-ads"
+      [
+        "react-native-google-mobile-ads",
+        {
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "skAdNetworkItems": ["cstr6suwn9.skadnetwork"]
+        }
+      ],
+      [
+        "expo-tracking-transparency",
+        {
+          "userTrackingPermission": "Allows Watch Tonight to show you ads that are more relevant to you. The app works exactly the same either way."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

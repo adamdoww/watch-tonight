@@ -31,6 +31,7 @@ import { markWatched } from '@/lib/library';
 import { takePendingSet } from '@/lib/pending-quiz';
 import { refreshPicks } from '@/lib/quiz';
 import { supabase } from '@/lib/supabase';
+import { wholeSentences } from '@/lib/text';
 import { clearPending, markPending, suppress } from '@/lib/watching';
 import type { Suggestion } from '@/quiz/session';
 import { brand, ground } from '@/theme/colors';
@@ -755,7 +756,10 @@ export default function Picks() {
           Picks
         </Text>
         <Pressable
-          onPress={() => router.replace('/')}
+          // Pops rather than replaces, so leaving reverses the way the quiz came in. The
+          // stack here is [Tonight, picks] — /quiz and /loading each replaced themselves
+          // on the way through — so one pop lands on the Tonight tab.
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
           accessibilityRole="button"
           accessibilityLabel="Close"
           hitSlop={16}
@@ -954,7 +958,12 @@ export default function Picks() {
             </Pressable>
           </View>
 
-          <Text style={styles.plot}>{picks[active].overview}</Text>
+          {/*
+            Ended on a whole sentence. The catalog's overview is capped at 400 characters
+            and cut mid-word, and /watching has trimmed it since it was built — this screen
+            showing the same field raggedly was the half that got missed.
+          */}
+          <Text style={styles.plot}>{wholeSentences(picks[active].overview ?? '')}</Text>
 
           {/*
             The AI's reason. On a surface of its own, because it is the only thing on the
@@ -966,6 +975,31 @@ export default function Picks() {
             <Text style={styles.whyHeading}>Why this one</Text>
             <Text style={styles.whyBody}>{picks[active].why}</Text>
           </View>
+
+          {/*
+            START OVER — back to the questions, which is the thing shuffle is NOT. Shuffle
+            re-deals under the same answers; this is for when the answers themselves were
+            wrong, and until now there was no way to say so short of closing the screen.
+
+            Down here rather than in the header for two reasons. The header's three slots
+            are measured — the shuffle and close boxes are 34pt with mirrored -5 margins,
+            which is the only thing holding "Picks" on the screen's centre line — so a
+            fourth control would knock the title off centre. And this is the rarer, more
+            deliberate act of the two: shuffle is the one you reach for repeatedly, so it
+            keeps the prominent spot.
+
+            The quiet text link is the welcome screen's own pattern ("Log in"), not a new
+            one. `replace` matches every other route back to the questions on this screen.
+          */}
+          <Pressable
+            onPress={() => router.replace('/quiz')}
+            accessibilityRole="button"
+            accessibilityLabel="Start over with new answers"
+            hitSlop={12}
+            style={({ pressed }) => [styles.startOver, pressed && styles.closePressed]}
+          >
+            <Text style={styles.startOverLabel}>Start over</Text>
+          </Pressable>
           </View>
         ) : null}
       </ScrollView>
@@ -1095,6 +1129,11 @@ const styles = StyleSheet.create({
   whyHeading: { color: '#fff', fontSize: 13, fontWeight: '700', letterSpacing: 0.2 },
   // A shade brighter than the plot: this is the part actually worth reading.
   whyBody: { color: '#C8C8C8', fontSize: 14.5, lineHeight: 21, marginTop: 8 },
+
+  // The welcome screen's quiet text link, centred and set apart. Grey rather than white:
+  // it is a way out, not the thing to do next.
+  startOver: { alignSelf: 'center', paddingVertical: 14, paddingHorizontal: 20, marginTop: 10 },
+  startOverLabel: { color: '#9A9AA5', fontSize: 15, fontWeight: '700' },
 
   // Not opaque: seeing WHICH movie you turned down is half the reason the card stays.
   scrim: {

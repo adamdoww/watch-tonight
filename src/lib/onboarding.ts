@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 
 /** What the email screen branches on. Mirrors the SQL function's return values. */
-export type AuthMethod = 'none' | 'password' | 'google';
+export type AuthMethod = 'none' | 'password' | 'google' | 'apple';
 
 export async function lookupAuthMethod(email: string): Promise<AuthMethod> {
   const { data, error } = await supabase.rpc('auth_method_for_email', { p_email: email });

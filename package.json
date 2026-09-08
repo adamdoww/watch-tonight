@@ -11,6 +11,7 @@
     "@react-native-masked-view/masked-view": "0.3.2",
     "@supabase/supabase-js": "^2.58.0",
     "expo": "~57.0.17",
+    "expo-apple-authentication": "~57.0.1",
     "expo-blur": "~57.0.2",
     "expo-constants": "~57.0.15",
     "expo-device": "~57.0.1",
@@ -24,6 +25,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.2",
     "expo-system-ui": "~57.0.3",
+    "expo-tracking-transparency": "~57.0.1",
     "expo-web-browser": "~57.0.2",
     "react": "19.2.3",
     "react-dom": "19.2.3",
@@ -69,6 +71,8 @@
     "demo:flow5": "tsx scripts/demo-flow5.ts",
     "verify:flow5": "tsx scripts/verify-flow5.ts",
     "verify:delete": "tsx scripts/verify-delete.ts",
+    "verify:reset": "tsx scripts/verify-reset.ts",
+    "purge:test-data": "tsx scripts/purge-test-data.ts",
     "catalog:series": "tsx scripts/fetch-series.ts"
   },
   "private": true

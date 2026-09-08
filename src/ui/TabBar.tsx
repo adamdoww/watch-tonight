@@ -53,7 +53,17 @@ export function TabBar({ state, descriptors, navigation }: TabBarProps) {
               accessibilityLabel={label}
               style={[styles.tab, focused && styles.tabActive]}
             >
-              <View>
+              {/*
+                A FIXED-HEIGHT SLOT, and it has to be. The three marks are not the same
+                shape: CouchMark is 1.72:1, so `size={34}` is 34 wide and only 19.8 tall,
+                while LibraryIcon and ProfileIcon are square at 28. The tab is a column
+                that stacks from the top, so the shorter mark started 8pt higher than its
+                neighbours and Tonight visibly sat above the other two.
+
+                Centring inside a slot the height of the tallest mark fixes it for any
+                future icon as well, whatever its aspect ratio.
+              */}
+              <View style={styles.iconSlot}>
                 <TabIcon name={route.name} focused={focused} />
                 {alert ? <View style={styles.dot} /> : null}
               </View>
@@ -94,6 +104,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   tabActive: { backgroundColor: 'rgba(255,255,255,0.14)' },
+  // 28 is the square icons' size and the tallest of the three. The couch centres in it.
+  iconSlot: { height: 28, justifyContent: 'center', alignItems: 'center' },
   label: { color: 'rgba(255,255,255,0.6)', fontSize: 10, fontWeight: '600', letterSpacing: 0.1 },
   labelActive: { color: '#fff' },
   dot: {

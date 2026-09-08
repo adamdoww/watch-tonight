@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 
+import { AppleSignInCancelled, signInWithApple } from '@/lib/apple';
 import { signInWithGoogle } from '@/lib/google';
 import { lookupAuthMethod } from '@/lib/onboarding';
 import { FormStep } from '@/ui/FormStep';
@@ -8,9 +9,11 @@ import { TextField } from '@/ui/TextField';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const SOCIAL_LABEL = { google: 'Google', apple: 'Apple' } as const;
+
 /**
- * Flow 4's fork. One field, then the server decides which of the three paths this
- * email is on: no account, a password account, or a Google account.
+ * Flow 4's fork. One field, then the server decides which path this email is on: no
+ * account, a password account, or one that signs in with Google or Apple.
  */
 export default function EmailScreen() {
   const router = useRouter();
@@ -20,7 +23,9 @@ export default function EmailScreen() {
   const [email, setEmail] = useState('');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [useGoogle, setUseGoogle] = useState(false);
+  // Which provider this email already belongs to, once the server has said. Null means
+  // the ordinary path — a password account, or no account at all.
+  const [social, setSocial] = useState<'google' | 'apple' | null>(null);
 
   const valid = EMAIL.test(email.trim());
 
@@ -29,8 +34,8 @@ export default function EmailScreen() {
     setChecking(true);
     try {
       const method = await lookupAuthMethod(email.trim());
-      if (method === 'google') {
-        setUseGoogle(true);
+      if (method === 'google' || method === 'apple') {
+        setSocial(method);
         return;
       }
       const params = { email: email.trim().toLowerCase() };
@@ -44,12 +49,15 @@ export default function EmailScreen() {
     }
   }
 
-  async function onGoogle() {
+  async function onSocial() {
     setError(null);
     try {
-      await signInWithGoogle();
+      if (social === 'apple') await signInWithApple();
+      else await signInWithGoogle();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Google sign-in failed. Try again.');
+      if (e instanceof AppleSignInCancelled) return;
+      const label = social === 'apple' ? 'Apple' : 'Google';
+      setError(e instanceof Error ? e.message : `${label} sign-in failed. Try again.`);
     }
   }
 
@@ -58,17 +66,17 @@ export default function EmailScreen() {
       title={mode === 'login' ? 'Log in' : 'Create account'}
       backTo="/welcome"
       question="What's your email?"
-      helper={useGoogle ? 'This email already signs in with Google.' : undefined}
+      helper={social ? `This email already signs in with ${SOCIAL_LABEL[social]}.` : undefined}
       error={error}
-      nextLabel={useGoogle ? 'Continue with Google' : 'Next'}
-      nextDisabled={!useGoogle && (!valid || checking)}
-      onNext={useGoogle ? onGoogle : onContinue}
+      nextLabel={social ? `Continue with ${SOCIAL_LABEL[social]}` : 'Next'}
+      nextDisabled={!social && (!valid || checking)}
+      onNext={social ? onSocial : onContinue}
     >
       <TextField
         value={email}
         onChangeText={(v) => {
           setEmail(v);
-          setUseGoogle(false);
+          setSocial(null);
           setError(null);
         }}
         keyboardType="email-address"

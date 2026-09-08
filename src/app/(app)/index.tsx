@@ -78,6 +78,13 @@ const SCRIM_PAD = 46;
 const FOOTER_HEIGHT = 54; // the pill, and nothing else
 const BREATHING_ROOM = 24; // above and below the lockup, so it is not wedged
 
+/**
+ * Three columns of three, matching the poster wall's own grid, so the placeholder occupies
+ * exactly the space the art will. Module-level rather than rebuilt per render: it never
+ * changes, and the strings are only there to give `map` something to count.
+ */
+const PLACEHOLDER_COLUMNS = [0, 1, 2].map(() => ['', '', '']);
+
 export default function Tonight() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -201,20 +208,42 @@ export default function Tonight() {
         matter where the gradient finishes; the welcome screen has no clip either. The
         art simply runs on underneath and the gradient extinguishes it.
       */}
+      {/*
+        THE BAND IS NEVER EMPTY, and that is the point of the placeholder branch.
+
+        The count, the services and the posters are three separate round trips, so for the
+        first moment after this tab mounts there was nothing here at all: a black slab
+        where the art goes, no service row, and "Ready when you are" in the ring. Then all
+        of it arrived at once. What made it read as a glitch rather than as loading is that
+        `wallHeight` is derived from the service count — so the band RESIZED when the
+        services landed and the ring jumped with it.
+
+        Drawing the same grid in flat panels keeps the shape on screen from the first
+        frame, so what follows is the art filling in rather than the screen assembling
+        itself. The tiles carry no shimmer: this is one beat of a wait, and a moving
+        skeleton would draw more attention to it than the thing it is covering.
+      */}
       <Animated.View style={[styles.wall, wallStyle]} pointerEvents="none">
-        {columns.map((col, c) => (
+        {(posters.length > 0 ? columns : PLACEHOLDER_COLUMNS).map((col, c) => (
           <View key={c} style={[styles.column, c === 1 && styles.columnDropped]}>
-            {col.map((url) => (
-              <Image
-                key={url}
-                source={{ uri: url }}
-                style={{ width: tileWidth, height: tileWidth * 1.5 }}
-                contentFit="cover"
-                transition={420}
-                accessibilityIgnoresInvertColors
-                accessible={false}
-              />
-            ))}
+            {col.map((url, i) =>
+              posters.length > 0 ? (
+                <Image
+                  key={url}
+                  source={{ uri: url }}
+                  style={{ width: tileWidth, height: tileWidth * 1.5 }}
+                  contentFit="cover"
+                  transition={420}
+                  accessibilityIgnoresInvertColors
+                  accessible={false}
+                />
+              ) : (
+                <View
+                  key={`ph-${c}-${i}`}
+                  style={[styles.placeholderTile, { width: tileWidth, height: tileWidth * 1.5 }]}
+                />
+              ),
+            )}
           </View>
         ))}
       </Animated.View>
@@ -406,6 +435,9 @@ const styles = StyleSheet.create({
     marginTop: 14,
     rowGap: 18,
   },
+  // Flat, not shimmering: this covers about one beat, and a moving skeleton would draw
+  // more attention to the wait than the wait deserves.
+  placeholderTile: { backgroundColor: '#1C1C1F' },
   service: { alignItems: 'center' },
   serviceCount: {
     color: '#fff',

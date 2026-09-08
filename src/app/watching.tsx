@@ -27,6 +27,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { markWatched } from '@/lib/library';
 import { supabase } from '@/lib/supabase';
+import { wholeSentences } from '@/lib/text';
 import { brand, ground } from '@/theme/colors';
 import { CloseIcon } from '@/ui/icons';
 
@@ -96,29 +97,6 @@ type Watchable = {
   onLightLogoUrl: string | null;
   link: string | null;
 };
-
-/**
- * The overview, ended on a whole sentence.
- *
- * THE API CAPS overview AT 400 CHARACTERS and cuts mid-word — Dune's stored text really does
- * end "...the most precious resource in...". So there is no fuller version to expand into and
- * a "read more" would open onto nothing; the only honest fix is to stop somewhere that reads
- * as an ending. Cutting back to the last full stop turns a broken sentence into a short
- * paragraph, and loses only the fragment that was unreadable anyway.
- *
- * Left alone when the text ends properly, so a movie with a short complete overview keeps
- * all of it.
- *
- * NOTE the picks screen shows the same field and has the same ragged ending. Not changed
- * here because nobody asked for it — worth doing when that screen is next touched.
- */
-function wholeSentences(text: string): string {
-  if (!text.trimEnd().endsWith('...')) return text;
-  const body = text.trimEnd().slice(0, -3);
-  const lastStop = Math.max(body.lastIndexOf('. '), body.lastIndexOf('! '), body.lastIndexOf('? '));
-  // No sentence break at all — a single long run-on. Keep it rather than return nothing.
-  return lastStop > 40 ? body.slice(0, lastStop + 1) : text;
-}
 
 /** "2h 35m". Minutes alone under an hour, matching the picks screen. */
 function runtimeLabel(minutes: number | null): string | null {
@@ -309,8 +287,6 @@ export default function WatchingTonight() {
     else router.replace('/');
   }
 
-
-
   const meta = [movie?.releaseYear, runtimeLabel(movie?.runtime ?? null)].filter(Boolean).join('   ');
 
   /**
@@ -411,6 +387,8 @@ export default function WatchingTonight() {
    * was a 3x upscale wearing a blur to hide it.
    */
   const BAND = height * 0.34;
+  /** The top-inset floor this app uses everywhere; see "The top-inset trap". */
+  const topPad = Math.max(insets.top, 22) + 14;
   // 137pt on a 402pt screen. The stored poster is 480px, so on a 3x display it is only
   // crisp up to 480/3 = 160pt. At this size it is genuinely sharp.
   const posterW = Math.min(width * 0.34, 150);
@@ -433,8 +411,28 @@ export default function WatchingTonight() {
     <View style={styles.root}>
       <StatusBar style="light" />
 
-      <Animated.View style={[{ height: BAND }, styles.band, artStyle]} pointerEvents="none">
-        {movie.backdropUrl ? (
+      {/*
+        ⚠ THE BACKDROP SCROLLS WITH THE PAGE, and it did not used to.
+
+        It was an absolutely-positioned band pinned at the top, with the ScrollView starting
+        below it on a negative `marginTop` so the poster could overlap. That looked right at
+        rest and was wrong the moment anyone scrolled: a ScrollView clips to its FRAME, and
+        that frame began part-way down the screen, so the title and poster were cut off at
+        an invisible line that happened to sit under the artwork. It read as the content
+        sliding underneath the backdrop. Adam hit it on the device, 2026-09-08.
+
+        Making the band the first thing INSIDE the scroller fixes it at the cause: there is
+        no mid-screen frame edge left to clip against, and the whole page now moves as one
+        the way the Letterboxd reference does. The poster's overlap is preserved by the
+        negative margin on the block below rather than by offsetting the scroller itself.
+
+        Only the close X stays pinned — it is the way off this screen and must not scroll
+        away.
+      */}
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        <View style={{ height: BAND }}>
+          <Animated.View style={[StyleSheet.absoluteFill, artStyle]} pointerEvents="none">
+            {movie.backdropUrl ? (
           <Image
             source={{ uri: movie.backdropUrl }}
             style={StyleSheet.absoluteFill}
@@ -454,23 +452,29 @@ export default function WatchingTonight() {
             accessible={false}
           />
         ) : null}
-        <LinearGradient
-          colors={['rgba(18,18,18,0.62)', 'rgba(18,18,18,0.05)', 'rgba(18,18,18,0.7)', ground]}
-          locations={[0, 0.32, 0.82, 1]}
-          style={StyleSheet.absoluteFill}
-        />
-      </Animated.View>
+            <LinearGradient
+              colors={['rgba(18,18,18,0.62)', 'rgba(18,18,18,0.05)', 'rgba(18,18,18,0.7)', ground]}
+              locations={[0, 0.32, 0.82, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
 
-      <View style={{ paddingTop: Math.max(insets.top, 22) + 14 }}>{chrome}</View>
+          {/* On the band and travelling with it, so the announcement stays with the art. */}
+          <View style={[styles.titleCard, { marginTop: topPad }]} pointerEvents="none">
+            <View style={styles.rule} />
+            <Text style={styles.eyebrow}>Watching tonight</Text>
+          </View>
+        </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        // 0.3 rather than 0.62: only a third of the poster sits inside the backdrop, which
-        // drops the whole block and closes the gap that was pooling above the button.
-        style={{ marginTop: BAND - posterH * 0.3 - (Math.max(insets.top, 22) + 14) - 44 }}
-        contentContainerStyle={styles.scroll}
-      >
-        <Animated.View style={footStyle}>
+        {/*
+          0.3 rather than 0.62: only a third of the poster sits inside the backdrop, which
+          drops the whole block and closes the gap that was pooling above the button.
+
+          This is a negative margin on the CONTENT now, not an offset on the scroller —
+          identical geometry at rest, but with no frame edge part-way down the screen for
+          the content to be cut against once it moves.
+        */}
+        <Animated.View style={[footStyle, { marginTop: -(posterH * 0.3) }]}>
           {/*
             The reference's shape: type on the left, poster raised on the right so it
             overlaps the backdrop's lower edge. The poster is the object in front; the
@@ -578,6 +582,19 @@ export default function WatchingTonight() {
           ) : null}
         </Animated.View>
       </ScrollView>
+
+      {/*
+        Outside the scroller, so it stays put while the page moves under it. The title card
+        travels with the artwork; this does not, because it is the only way off the screen.
+      */}
+      <Pressable
+        onPress={close}
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        style={({ pressed }) => [styles.close, { top: topPad }, pressed && styles.pressed]}
+      >
+        <CloseIcon size={27} color="#fff" />
+      </Pressable>
 
       {/*
         The scroll area ends flush against the button, and a long synopsis was being cut
@@ -703,7 +720,6 @@ const styles = StyleSheet.create({
   // 34, not 24. The catalog's marks are not bare wordmarks — Netflix's is a 309x160 asset
   // at 1.93:1 against a true wordmark's 3.7:1 — so roughly half of one is padding, and a
   // height tuned to the box leaves the glyphs looking half the size they should be.
-
 
   scroll: { paddingBottom: 24 },
 

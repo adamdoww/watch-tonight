@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
+import { sendPasswordReset } from '@/lib/account';
 import { supabase } from '@/lib/supabase';
 import { FormStep } from '@/ui/FormStep';
 import { PasswordField } from '@/ui/TextField';
@@ -17,6 +18,26 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+
+  /**
+   * The way out for someone who cannot get in. The email address is already on this
+   * screen, so this asks for nothing further — the alternative was a second screen whose
+   * only content is a field we have already filled in.
+   *
+   * Deliberately says the mail has been sent WITHOUT confirming the address exists.
+   * Supabase answers identically either way on purpose, and a signed-out screen that
+   * distinguished the two would be an account-enumeration oracle.
+   */
+  async function onForgot() {
+    setError(null);
+    try {
+      await sendPasswordReset(String(email));
+      setSent(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not send that email. Try again.');
+    }
+  }
 
   async function onNext() {
     setError(null);
@@ -40,11 +61,18 @@ export default function SignIn() {
       title="Log in"
       backTo="/email"
       question="Enter your password"
-      helper={String(email)}
+      helper={
+        sent
+          ? `We've sent a link to ${String(email)}. Open it on this device to choose a new password.`
+          : String(email)
+      }
       error={error}
       nextLabel="Log in"
       nextDisabled={password.length === 0 || busy}
       onNext={onNext}
+      // Gone once it has been used, so a second tap cannot send a second link and
+      // invalidate the first one the user is on their way to open.
+      secondary={sent ? undefined : { label: 'Forgot your password?', onPress: () => void onForgot() }}
     >
       <PasswordField
         value={password}

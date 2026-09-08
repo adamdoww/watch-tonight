@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { primeAds } from '@/lib/ads';
 import { useAuth } from '@/lib/auth';
 import { markWatched } from '@/lib/library';
 import {
@@ -19,6 +20,24 @@ import { TabBar } from '@/ui/TabBar';
 import { Toast, useToast } from '@/ui/Toast';
 
 export default function AppLayout() {
+  /**
+   * Consent and the tracking prompt, asked once, HERE — on arrival in the app rather than
+   * during the quiz wait. They used to run inside the loading screen's four-second ad
+   * budget, which meant a new user answered two system dialogs and then saw no ad at all,
+   * because the budget was gone by the time either was dismissed.
+   *
+   * This spot covers both audiences with one call: someone who has just finished
+   * onboarding lands here immediately afterwards, and an existing user hits it on their
+   * next launch. Doing it on the onboarding "ready" screen would only ever reach the first
+   * of those.
+   *
+   * Fire and forget on purpose — nothing on this screen waits for it, and a refusal is an
+   * ordinary outcome that means non-personalised ads rather than no app.
+   */
+  useEffect(() => {
+    void primeAds();
+  }, []);
+
   return (
     // A plain wrapper so the confirmation can sit beside the navigator rather than inside
     // a tab. Tabs is never unmounted or swapped — the root layout already paid for that

@@ -72,3 +72,6 @@ scripts/lib/tvtropes-tearjerker.json
 # it was traced from. 5 MB of 2048px PNGs that would sit in history forever, so they
 # stay local until the real set lands (open item 8, wiring the app icon).
 assets/images/moon-icon*.png
+
+# Local-only: reasoning behind closed decisions, moved out of CLAUDE.md.
+docs/

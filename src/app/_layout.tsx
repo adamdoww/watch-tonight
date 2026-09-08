@@ -28,6 +28,21 @@ const SIGNED_OUT_SCREENS = ['welcome', 'email', 'name', 'create', 'signin'];
  */
 const SETUP_SCREENS = ['create', 'birthdate', 'country', 'services', 'ready'];
 
+/**
+ * Root-level routes the gate does not police, in EITHER direction.
+ *
+ * `reset-password` is the only one, and it needs both exemptions. Someone arriving from
+ * the emailed link is signed OUT until the token in the URL fragment has been read, so
+ * the ordinary signed-out bounce would throw them to /welcome before the screen could
+ * read it — the link would simply never work. A moment later the same screen is signed
+ * IN, still mid-task, and must not be swept into the app before the new password has
+ * actually been set.
+ *
+ * Keyed on the route rather than on a flag the screen sets, so there is no window between
+ * mounting and the flag arriving where the gate can act.
+ */
+const UNGATED_ROOT_SCREENS = ['reset-password'];
+
 function Gate() {
   const { stage, profile, justSignedIn, clearJustSignedIn } = useAuth();
   const segments = useSegments();
@@ -37,8 +52,12 @@ function Gate() {
   const inOnboarding = segments[0] === '(onboarding)';
   const screen = inOnboarding ? segments[1] ?? '' : '';
 
+  const ungated = !inOnboarding && UNGATED_ROOT_SCREENS.includes(segments[0] ?? '');
+
   let target: string | null = null;
-  if (stage === 'signed-out') {
+  if (ungated) {
+    // Deliberately nothing. See UNGATED_ROOT_SCREENS.
+  } else if (stage === 'signed-out') {
     if (!inOnboarding || !SIGNED_OUT_SCREENS.includes(screen)) target = '/welcome';
   } else if (stage === 'signed-in') {
     if (justSignedIn && !profile) {
@@ -83,7 +102,26 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <AuthProvider>
-          <Stack screenOptions={{ headerShown: false }} />
+          <Stack screenOptions={{ headerShown: false }}>
+            {/*
+              THE iOS EDGE-SWIPE IS TURNED OFF ON EXACTLY TWO SCREENS, and both for a
+              concrete reason rather than tidiness.
+
+              `picks` is swipe-driven: the carousel is a horizontal pan, and a swipe that
+              starts near the left edge is claimed by the navigator instead — so going back
+              from the third movie to the second threw the user out to the Tonight tab.
+              The close X is the way off this screen.
+
+              `loading` is mid-AI-call. Swiping out of it abandons a set that has already
+              been paid for and leaves the pending hand-off stranded, so the picks screen
+              would come up empty and send them back to the questions.
+
+              The quiz and /watching keep theirs: neither is swipe-driven, and on those an
+              edge swipe is the ordinary iOS back that people expect.
+            */}
+            <Stack.Screen name="picks" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="loading" options={{ gestureEnabled: false }} />
+          </Stack>
           <Gate />
         </AuthProvider>
       </SafeAreaProvider>

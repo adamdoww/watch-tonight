@@ -16,3 +16,8 @@ export const adsSupported = false;
 export function showLoadingAd(): Promise<'shown' | 'skipped'> {
   return Promise.resolve('skipped');
 }
+
+/** No consent form and no tracking prompt on web, because there is nothing to consent to. */
+export function primeAds(): Promise<void> {
+  return Promise.resolve();
+}

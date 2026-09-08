@@ -102,8 +102,16 @@ export default function Quiz() {
   const fillStyle = useAnimatedStyle(() => ({ width: trackWidth * fill.value }));
 
   function back() {
-    if (onFirst) router.replace('/');
-    else setStep(step - 1);
+    // POP, don't replace. The quiz was pushed, so it slid in from the right; `replace`
+    // pushes ANOTHER screen, which slides the Tonight tab in from the right as well and
+    // reads as going forwards to the place you just came from. Popping reverses the
+    // animation the entry made, which is what leaving is supposed to look like.
+    //
+    // The fallback matters: opened directly — a deep link, or a web reload on /quiz —
+    // there is nothing on the stack to pop to, and `back()` alone would do nothing.
+    if (!onFirst) setStep(step - 1);
+    else if (router.canGoBack()) router.back();
+    else router.replace('/');
   }
 
   function advance(final?: QuizAnswers) {
