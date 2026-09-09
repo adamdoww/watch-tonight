@@ -1,0 +1,215 @@
+/*
+ * Watch Tonight — the privacy and support pages.
+ *
+ * Reference documents, deliberately plain: Apple's reviewer reads these, and legibility
+ * beats personality. The landing page carries its own styles inline, so nothing here can
+ * collide with it.
+ *
+ * Palette is the app's, from src/theme/colors.ts. One typeface, Archivo.
+ */
+
+:root {
+  --ink: #121212;
+  --raised: #1a1a1a;
+  --line: #2a2a2a;
+  --white: #f2f2f2;
+  --muted: #9a9aa5;
+  --brand: #e50914;
+  --measure: 36rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--white);
+  font-family: Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+    Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 3rem 1.5rem 5rem;
+}
+
+.masthead {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 3rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.masthead svg {
+  width: 40px;
+  height: auto;
+  flex: none;
+}
+
+.masthead span {
+  font-size: 1rem;
+  font-weight: 600;
+  font-stretch: 108%;
+}
+
+/* ---- Type ---------------------------------------------------------------- */
+
+h1 {
+  font-size: clamp(2.1rem, 7vw, 2.8rem);
+  line-height: 1.05;
+  font-weight: 800;
+  font-stretch: 112%;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+  margin: 0 0 0.75rem;
+}
+
+h2 {
+  font-size: 1.3rem;
+  line-height: 1.2;
+  font-weight: 700;
+  font-stretch: 106%;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  margin: 2.75rem 0 0.5rem;
+}
+
+h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 1.75rem 0 0.25rem;
+}
+
+p {
+  margin: 0 0 1rem;
+}
+
+.lede {
+  font-size: 1.1rem;
+  color: var(--muted);
+  margin-bottom: 2rem;
+}
+
+.updated {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  margin-bottom: 2.5rem;
+}
+
+ul {
+  margin: 0 0 1rem;
+  padding-left: 1.15rem;
+}
+
+li {
+  margin-bottom: 0.5rem;
+}
+
+li::marker {
+  color: var(--muted);
+}
+
+a {
+  color: var(--white);
+  text-underline-offset: 3px;
+  text-decoration-color: var(--brand);
+  text-decoration-thickness: 2px;
+}
+
+a:hover {
+  color: var(--brand);
+}
+
+a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+/* ---- Blocks -------------------------------------------------------------- */
+
+.panel {
+  background: var(--raised);
+  border-radius: 14px;
+  padding: 1.25rem 1.5rem;
+  margin: 0 0 1.5rem;
+}
+
+.panel > :last-child {
+  margin-bottom: 0;
+}
+
+.panel h3 {
+  margin-top: 0;
+}
+
+.scroll-x {
+  overflow-x: auto;
+  margin: 0 0 1.5rem;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9375rem;
+  min-width: 30rem;
+}
+
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.6rem 1rem 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+th {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* ---- Footer -------------------------------------------------------------- */
+
+.foot {
+  margin-top: 4rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9375rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.foot a {
+  color: var(--muted);
+  text-decoration-color: var(--line);
+}
+
+.foot a:hover {
+  color: var(--white);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
