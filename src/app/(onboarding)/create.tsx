@@ -42,7 +42,7 @@ export default function CreatePassword() {
       }
 
       await refresh();
-      router.replace('/birthdate');
+      router.replace('/country');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create that account. Try again.');
     } finally {

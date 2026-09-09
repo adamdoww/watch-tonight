@@ -55,7 +55,12 @@ export default function CountryScreen() {
         birthDate,
       });
       await refresh();
-      router.replace('/services');
+      // PUSH, not replace: services declares backTo="/country", and `backTo` prefers
+      // router.back() when the stack allows it. Replacing would leave `name` — a
+      // signed-out screen — directly beneath services, so back() would land there and the
+      // gate would bounce the user into the app mid-setup. Measured, not reasoned about:
+      // that is exactly what happened when the birthdate screen stopped sitting here.
+      router.push('/services');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save your country. Try again.');
     } finally {
@@ -69,7 +74,7 @@ export default function CountryScreen() {
         title="About you"
         question="Where do you watch?"
         helper="Streaming catalogues differ by country, so this decides what we can offer you."
-        backTo="/birthdate"
+        dismissTo="/"
         error={error}
         nextDisabled={!selected || busy}
         onNext={onNext}

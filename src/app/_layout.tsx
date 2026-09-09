@@ -69,7 +69,7 @@ function Gate() {
       //
       // Someone who merely reopened the app is not sent here: that raises
       // INITIAL_SESSION, not SIGNED_IN, and they get the app plus the unfinished alert.
-      target = '/birthdate';
+      target = '/country';
     } else if (inOnboarding && !SETUP_SCREENS.includes(screen)) {
       // Signed in: the app, or the setup flow. The account screens are behind them.
       target = '/';
@@ -86,7 +86,7 @@ function Gate() {
 
   // Consume the flag once they have arrived, so it cannot fire a second time.
   useEffect(() => {
-    if (justSignedIn && stage === 'signed-in' && pathname === '/birthdate') clearJustSignedIn();
+    if (justSignedIn && stage === 'signed-in' && pathname === '/country') clearJustSignedIn();
   }, [justSignedIn, stage, pathname, clearJustSignedIn]);
 
   useEffect(() => {

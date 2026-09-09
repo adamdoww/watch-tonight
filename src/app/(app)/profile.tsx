@@ -200,7 +200,7 @@ export default function Profile() {
             <Row
               icon={<GlobeIcon size={25} color={ICON} />}
               label="Finish setting up"
-              onPress={() => router.push('/birthdate')}
+              onPress={() => router.push('/country')}
             />
           </>
         )}
