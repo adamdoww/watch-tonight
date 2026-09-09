@@ -1,8 +1,9 @@
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -106,6 +107,7 @@ type SheetState =
   | null;
 
 export default function Library() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { session } = useAuth();
@@ -124,20 +126,47 @@ export default function Library() {
   const field = useRef<TextInput>(null);
   const { toast, announce } = useToast();
 
-  useEffect(() => {
-    if (!userId) return;
-    let active = true;
-    libraryMovies(userId)
-      .then((rows) => active && setMovies(rows))
-      .catch((e: unknown) => {
-        if (!active) return;
-        setMovies([]);
-        setError(e instanceof Error ? e.message : 'Could not load your library.');
-      });
-    return () => {
-      active = false;
-    };
-  }, [userId]);
+  /**
+   * ⚠ THIS RUNS ON EVERY FOCUS, NOT ONLY ON MOUNT — see "The stale-tab trap" in CLAUDE.md.
+   *
+   * The library is changed from OUTSIDE this tab more often than from inside it: the
+   * six-hour `PendingPrompt` is mounted on the app shell, and "Watch tonight" and "Seen
+   * it" both live on the picks screen. A tab screen stays mounted, so a mount-only effect
+   * kept showing the shelf as it was when the tab was FIRST opened — a movie watched
+   * through the prompt did not appear here until the app was restarted.
+   *
+   * Found 2026-09-09 while fixing the identical defect on the Tonight screen. Adam had
+   * not hit this one; the Tonight one is what he reported.
+   */
+  const everLoaded = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+      let active = true;
+      libraryMovies(userId)
+        .then((rows) => {
+          if (!active) return;
+          everLoaded.current = true;
+          setMovies(rows);
+          setError(null);
+        })
+        .catch((e: unknown) => {
+          if (!active) return;
+          /*
+           * A failed RE-READ keeps whatever is already on the shelf. Now that this runs on
+           * every focus, the old `setMovies([])` would blank a perfectly good grid because
+           * one refresh happened to fail — worse than showing posters a few seconds stale.
+           * Only a first load, with nothing to fall back on, shows the empty state.
+           */
+          if (everLoaded.current) return;
+          setMovies([]);
+          setError(e instanceof Error ? e.message : 'Could not load your library.');
+        });
+      return () => {
+        active = false;
+      };
+    }, [userId]),
+  );
 
   /** State by movie id, so a search result already in the library still shows its tag. */
   const states = useMemo(() => {
@@ -285,6 +314,16 @@ export default function Library() {
               onInfo={
                 !searching && 'state' in item
                   ? () => setSheet({ kind: 'actions', movie: item })
+                  : undefined
+              }
+              /*
+                Same condition as the (i): a library tile, not a search result. `state` is
+                passed as a hint so the screen's LOADING frame knows whether to draw the
+                "Watching tonight" card — the row it reads is what actually decides.
+              */
+              onOpen={
+                !searching && 'state' in item
+                  ? () => router.push(`/watching?id=${item.id}&state=${item.state}`)
                   : undefined
               }
               // The (+) is the reverse: search only, and only for something not already
@@ -448,6 +487,7 @@ function Poster({
   state,
   onInfo,
   onAdd,
+  onOpen,
   inSearch,
 }: {
   movie: LibraryMovie | CatalogMovie;
@@ -455,6 +495,8 @@ function Poster({
   state?: LibraryState;
   /** Library tiles only. Never passed while searching. */
   onInfo?: () => void;
+  /** Opens the movie. Library tiles only — a search result has no row to open. */
+  onOpen?: () => void;
   /** Search tiles only, and only for a movie the library does not already hold. */
   onAdd?: () => void;
   /** Changes what a held movie's tag says, not whether it has one. */
@@ -474,8 +516,17 @@ function Poster({
     // a screen reader two overlapping targets to announce.
     <View style={{ width }}>
       <Pressable
-        // Deliberately inert. Opening a movie is Flow 1's detail view, which is not built.
-        onPress={() => {}}
+        /*
+          The tile is the way into the movie. It was inert until 2026-09-09, waiting on a
+          detail view; `/watching` is that view — it already draws the backdrop, the poster,
+          the title and the way out to the service, and it strips itself back to a look-back
+          when the movie is watched rather than pending.
+
+          The (i) beside it is untouched and still owns the ACTIONS (mark watched, remove).
+          One is "show me this", the other is "do something to it".
+        */
+        onPress={onOpen}
+        disabled={!onOpen}
         accessibilityRole="button"
         accessibilityLabel={
           state ? `${movie.title}, ${state === 'pending' ? 'pending' : 'watched'}` : movie.title

@@ -207,7 +207,9 @@ export async function startMovieQuiz(args: {
 
   const { data: source, error: mErr } = await db
     .from('movie')
-    .select('id, title, release_year, overview')
+    // synopsis first: this text is what the model is given to find something similar to,
+    // so a movie whose overview is one thin line would otherwise be matched on nothing.
+    .select('id, title, release_year, overview, synopsis')
     .eq('id', movieId)
     .single();
   if (mErr) throw new Error(`loading source movie: ${mErr.message}`);
@@ -248,7 +250,10 @@ export async function startMovieQuiz(args: {
   }
 
   const result = await pickSimilar({
-    source: { ...source, genres: sourceGenres },
+    // The synopsis wins where there is one — see the select above. Spreading `source`
+    // raw would hand the model the thin overview instead, since `pickSimilar` reads
+    // `overview` and both columns are now present on the row.
+    source: { ...source, overview: source.synopsis ?? source.overview, genres: sourceGenres },
     answers,
     candidates,
     count: PICKS_PER_CALL,

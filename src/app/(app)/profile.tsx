@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { changeCountry, deleteAccount } from '@/lib/account';
@@ -24,10 +24,13 @@ import { ServiceGrid } from '@/ui/ServiceGrid';
 import { TextField } from '@/ui/TextField';
 import { Toast, useToast } from '@/ui/Toast';
 import {
+  ArrowUpRightIcon,
   ChevronRightIcon,
   GlobeIcon,
+  LifebuoyIcon,
   LockIcon,
   ScreenIcon,
+  ShieldCheckIcon,
   SignOutIcon,
   TrashIcon,
 } from '@/ui/icons';
@@ -52,6 +55,32 @@ import {
  * movies this app is allowed to offer — and "Country ›" with nothing beside it means
  * tapping to find out what it is currently set to.
  */
+
+/**
+ * The public pages, live at watchtonightapp.com since 2026-09-09.
+ *
+ * Apple wants the privacy URL in App Store Connect and that is what actually clears the
+ * rejection; linking them from in here is ordinary practice rather than a requirement, and
+ * it costs nothing now that the URLs are real. Trailing slashes included — the site is
+ * Cloudflare Pages serving directories, so the un-slashed form takes a redirect.
+ */
+const PRIVACY_URL = 'https://watchtonightapp.com/privacy/';
+const SUPPORT_URL = 'https://watchtonightapp.com/support/';
+
+/**
+ * ⚠ THE ATTRIBUTION BELOW IS A LICENCE CONDITION, NOT A COURTESY. Do not remove it.
+ *
+ * Movie of the Night's terms require attribution wherever their data is displayed, which
+ * is every screen in this app.
+ *
+ * Wikipedia is CC BY-SA, and that is the whole reason it could be used at all: the two
+ * alternatives were TMDB at $149/mo and OMDb, whose own site states its content is
+ * CC BY-NC — non-commercial, which this app is not. BY-SA permits commercial use ON
+ * CONDITION of attribution. Removing this line removes the right to ship the text.
+ */
+const MOTN_URL = 'https://www.movieofthenight.com/';
+const WIKIPEDIA_URL = 'https://en.wikipedia.org/';
+const CC_BY_SA_URL = 'https://creativecommons.org/licenses/by-sa/4.0/';
 
 /** Clearance for the floating tab bar, the same figure Tonight and Library use. */
 const TAB_CLEARANCE = 120;
@@ -132,6 +161,23 @@ export default function Profile() {
     } catch (e) {
       announce(e instanceof Error ? e.message : 'Could not change your country. Try again.');
     }
+  }
+
+  /**
+   * Out to the browser.
+   *
+   * `Linking.openURL` opens the system browser on a device, and on web react-native-web
+   * defaults the target to `_blank` — so neither platform drops the app to show the page.
+   *
+   * The failure is announced rather than swallowed. This screen already paid for that
+   * lesson once: on a row that promises to lead somewhere, a silent catch is indistinct
+   * from a dead button. The toast names where the page lives, so it stays useful to
+   * someone whose browser will not open.
+   */
+  function openPage(url: string, what: string) {
+    Linking.openURL(url).catch(() =>
+      announce(`Could not open the ${what}. It is at ${url.replace('https://', '')}`),
+    );
   }
 
   const services =
@@ -217,6 +263,29 @@ export default function Profile() {
         ) : null}
 
         {/*
+          Outside the `profile` branch above on purpose: what the app collects and how to
+          get help are answerable to anyone signed in, including an account that never
+          finished setting up.
+
+          Both rows hand the reader to the browser, so both carry the arrow-out rather than
+          a chevron — the reference's own distinction, and the first place in this app that
+          has needed it.
+        */}
+        <SectionHeader>Resources</SectionHeader>
+        <Row
+          icon={<ShieldCheckIcon size={25} color={ICON} />}
+          label="Privacy policy"
+          leads="away"
+          onPress={() => openPage(PRIVACY_URL, 'privacy policy')}
+        />
+        <Row
+          icon={<LifebuoyIcon size={25} color={ICON} />}
+          label="Support"
+          leads="away"
+          onPress={() => openPage(SUPPORT_URL, 'support page')}
+        />
+
+        {/*
           Apart, under no header, exactly as the reference leaves Sign Out. Neither takes a
           chevron: a chevron promises another screen, and these are things that happen.
         */}
@@ -224,14 +293,14 @@ export default function Profile() {
           <Row
             icon={<SignOutIcon size={25} color={ICON} />}
             label="Sign out"
-            chevron={false}
+            leads="nowhere"
             onPress={() => void signOut()}
           />
           <Row
             icon={<TrashIcon size={25} color={brand.primary} />}
             label="Delete account"
             tone="destructive"
-            chevron={false}
+            leads="nowhere"
             onPress={() => setConfirmingDelete(true)}
           />
         </View>
@@ -241,6 +310,28 @@ export default function Profile() {
           <Text style={styles.version}>
             Version {Constants.expoConfig?.version ?? '1.0.0'}
           </Text>
+
+          {/* Quiet, and last on the screen — it is a credit, not something to read. But it
+              is required by both sources' licences, so it is not optional. Adam's copy to
+              settle; the two source names and "CC BY-SA" are the parts that must survive. */}
+          <View style={styles.credits}>
+            <Text style={styles.credit}>
+              Streaming data by{' '}
+              <Text style={styles.creditLink} onPress={() => openPage(MOTN_URL, 'page')}>
+                Movie of the Night
+              </Text>
+            </Text>
+            <Text style={styles.credit}>
+              Some descriptions adapted from{' '}
+              <Text style={styles.creditLink} onPress={() => openPage(WIKIPEDIA_URL, 'page')}>
+                Wikipedia
+              </Text>
+              , used under{' '}
+              <Text style={styles.creditLink} onPress={() => openPage(CC_BY_SA_URL, 'licence')}>
+                CC BY-SA 4.0
+              </Text>
+            </Text>
+          </View>
         </View>
       </ScrollView>
 
@@ -273,6 +364,8 @@ export default function Profile() {
 }
 
 const ICON = 'rgba(255,255,255,0.78)';
+/** The trailing glyph, quieter than the icon: it is a signpost, not part of the label. */
+const TRAILING = 'rgba(255,255,255,0.3)';
 
 function SectionHeader({ children }: { children: ReactNode }) {
   return (
@@ -283,12 +376,11 @@ function SectionHeader({ children }: { children: ReactNode }) {
 }
 
 /**
- * One settings row: outlined glyph, label, and either a value plus a chevron or nothing.
+ * One settings row: outlined glyph, label, an optional value, and a trailing glyph.
  *
- * The chevron is drawn only when the row leads somewhere. The reference makes the same
- * distinction — its external links carry an arrow-out rather than a chevron, and Sign Out
- * carries neither — and it is worth keeping, because it is the only thing on the row that
- * says what tapping it will do.
+ * That trailing glyph is the only thing on the row that says what tapping it will do, and
+ * the reference draws three of them — a chevron to another screen, an arrow-out to the
+ * browser, and nothing at all on Sign Out. All three are used here; see `leads`.
  */
 function Row({
   icon,
@@ -296,7 +388,7 @@ function Row({
   value,
   valueTone = 'quiet',
   tone = 'normal',
-  chevron = true,
+  leads = 'screen',
   onPress,
 }: {
   icon: ReactNode;
@@ -304,8 +396,13 @@ function Row({
   value?: string;
   valueTone?: 'quiet' | 'alert';
   tone?: 'normal' | 'destructive';
-  /** Whether the row leads to another screen. False for actions that happen in place. */
-  chevron?: boolean;
+  /**
+   * Where tapping this row takes you, which is what decides the trailing glyph:
+   * `screen` another screen in the app, `away` out to the browser, `nowhere` for an
+   * action that happens in place. One prop rather than two booleans, because "chevron
+   * AND arrow-out" is not a state the reference has.
+   */
+  leads?: 'screen' | 'away' | 'nowhere';
   onPress: () => void;
 }) {
   return (
@@ -333,7 +430,13 @@ function Row({
           {value}
         </Text>
       ) : null}
-      {chevron ? <ChevronRightIcon size={20} color="rgba(255,255,255,0.3)" /> : null}
+      {leads === 'screen' ? (
+        <ChevronRightIcon size={20} color={TRAILING} />
+      ) : leads === 'away' ? (
+        /* Optically smaller than the chevron: the arrow fills its box corner to corner
+           while the chevron is mostly empty space, so equal sizes read unequal. */
+        <ArrowUpRightIcon size={18} color={TRAILING} />
+      ) : null}
     </Pressable>
   );
 }
@@ -597,6 +700,16 @@ const styles = StyleSheet.create({
 
   footer: { alignItems: 'center', marginTop: 52, gap: 8 },
   version: { color: 'rgba(255,255,255,0.28)', fontSize: 12.5, fontWeight: '500' },
+  credits: { marginTop: 14, gap: 3, paddingHorizontal: 8 },
+  credit: {
+    color: 'rgba(255,255,255,0.26)',
+    fontSize: 11.5,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+  // Underlined rather than coloured: brand red here would pull the eye to the quietest
+  // thing on the screen, and these only need to read as tappable.
+  creditLink: { color: 'rgba(255,255,255,0.42)', textDecorationLine: 'underline' },
 
   // ---- the services sheet ----
   /**

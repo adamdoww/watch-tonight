@@ -1,8 +1,8 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
@@ -100,28 +100,68 @@ export default function Tonight() {
   const userId = session?.user.id ?? null;
   const countryCode = profile?.country_code ?? null;
 
-  useEffect(() => {
-    if (!userId || !countryCode) return;
-    let active = true;
+  /**
+   * ⚠ THIS RUNS ON EVERY FOCUS, NOT ONLY ON MOUNT, AND THAT IS THE WHOLE POINT.
+   *
+   * A tab screen stays mounted while the user is on another tab, so the `useEffect` this
+   * replaced — keyed on [userId, countryCode] — never re-ran when the SERVICES changed,
+   * because neither of those moves. Adam hit it on the phone: he added Netflix in Profile,
+   * came back here, and the ring still read 7,234 from Prime and HBO alone until the app
+   * was restarted.
+   *
+   * Changing COUNTRY always worked, which is exactly why this went unnoticed for so long —
+   * `countryCode` really is a dependency, so that one path re-read correctly.
+   *
+   * The cleanup runs on BLUR rather than on unmount, so leaving the tab abandons whatever
+   * is still in flight instead of writing it into a screen nobody is looking at.
+   */
+  const wallKey = useRef<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId || !countryCode) return;
+      let active = true;
 
-    countTonight()
-      .then((n) => active && setCount(n))
-      .catch(() => active && setCount(null));
+      // Re-read every time: either can have changed while the user was away. Storing an
+      // unchanged number costs nothing visible — React bails on an identical value, so the
+      // count-up does not replay on an ordinary tab switch, only when the total moved.
+      countTonight()
+        .then((n) => active && setCount(n))
+        .catch(() => active && setCount(null));
 
-    serviceCounts()
-      .then((rows) => active && setServices(rows))
-      .catch(() => active && setServices([]));
+      serviceCounts()
+        .then((rows) => active && setServices(rows))
+        .catch(() => active && setServices([]));
 
-    currentServices(userId)
-      .then((ids) => posterWall(countryCode, ids, 9))
-      .then((urls) => active && setPosters(urls))
-      // The wall is decoration. If it cannot be read the screen still works.
-      .catch(() => active && setPosters([]));
+      /*
+       * The wall is the one thing that must NOT be re-drawn on every return. `posterWall`
+       * shuffles, so refetching it unconditionally would re-deal the art every time this
+       * tab is touched — a new annoyance in place of the old bug. It is re-dealt only when
+       * the set it was built from actually changed, the COUNTRY included: the same services
+       * in a new country are a different set of posters.
+       *
+       * `serviceCounts()` cannot stand in for this call. It inner-joins availability, so a
+       * service the user pays for that has nothing eligible returns no row at all, and the
+       * wall would then be built from an incomplete list.
+       */
+      currentServices(userId)
+        .then(async (ids) => {
+          const key = `${countryCode}|${[...ids].sort().join(',')}`;
+          if (key === wallKey.current) return;
+          const urls = await posterWall(countryCode, ids, 9);
+          if (!active) return;
+          // Recorded only on success, so a failed read is retried on the next focus rather
+          // than being remembered as a wall we already have.
+          wallKey.current = key;
+          setPosters(urls);
+        })
+        // The wall is decoration. If it cannot be read the screen still works.
+        .catch(() => active && setPosters([]));
 
-    return () => {
-      active = false;
-    };
-  }, [userId, countryCode]);
+      return () => {
+        active = false;
+      };
+    }, [userId, countryCode]),
+  );
 
   // The number counts up on arrival, as on the ready screen. Driven in JS rather than on
   // the UI thread because the digits need toLocaleString, which a worklet cannot call.

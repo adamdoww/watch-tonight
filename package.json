@@ -73,7 +73,8 @@
     "verify:delete": "tsx scripts/verify-delete.ts",
     "verify:reset": "tsx scripts/verify-reset.ts",
     "purge:test-data": "tsx scripts/purge-test-data.ts",
-    "catalog:series": "tsx scripts/fetch-series.ts"
+    "catalog:series": "tsx scripts/fetch-series.ts",
+    "catalog:synopses": "tsx scripts/fetch-synopses.ts"
   },
   "private": true
 }

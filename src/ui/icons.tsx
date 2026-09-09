@@ -379,3 +379,52 @@ export function TrashIcon({ size = 24, color = '#fff' }: { size?: number; color?
     </Svg>
   );
 }
+
+/** The privacy policy. Phosphor `shield-check`. */
+export function ShieldCheckIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256">
+      <Path
+        fill={color}
+        d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"
+      />
+    </Svg>
+  );
+}
+
+/**
+ * The support page. Phosphor `lifebuoy`.
+ *
+ * Chosen over `question` because a question mark is the generic default for any help row,
+ * and this one has a detail budget: `GlobeIcon` above it carries more internal shape than
+ * this at the same 25pt and holds up, so the arcs survive.
+ */
+export function LifebuoyIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256">
+      <Path
+        fill={color}
+        d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm39.1,131.79a47.84,47.84,0,0,0,0-55.58l28.5-28.49a87.83,87.83,0,0,1,0,112.56ZM96,128a32,32,0,1,1,32,32A32,32,0,0,1,96,128Zm88.28-67.6L155.79,88.9a47.84,47.84,0,0,0-55.58,0L71.72,60.4a87.83,87.83,0,0,1,112.56,0ZM60.4,71.72l28.5,28.49a47.84,47.84,0,0,0,0,55.58L60.4,184.28a87.83,87.83,0,0,1,0-112.56ZM71.72,195.6l28.49-28.5a47.84,47.84,0,0,0,55.58,0l28.49,28.5a87.83,87.83,0,0,1-112.56,0Z"
+      />
+    </Svg>
+  );
+}
+
+/**
+ * A row that LEAVES the app. Phosphor `arrow-up-right`.
+ *
+ * Deliberately not a chevron. Adam's Luma reference makes the distinction and it is the
+ * only thing on a settings row that says what tapping it will do: `›` opens another screen
+ * inside the app, `↗` hands you to the browser, and an action that happens in place — Sign
+ * out, Delete account — carries neither.
+ */
+export function ArrowUpRightIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 256 256">
+      <Path
+        fill={color}
+        d="M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z"
+      />
+    </Svg>
+  );
+}

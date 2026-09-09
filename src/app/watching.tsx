@@ -80,6 +80,15 @@ type Watching = {
   /** The AI's reason, captured when they committed. The only thing the APP says here. */
   why: string | null;
   service: Watchable | null;
+  /**
+   * What decides which of the two screens this is. `pending` is the commitment — the
+   * arrival from the picks screen, with the eyebrow, the why line and "Finished it".
+   * `watched` is the read-only look back at it, reached from the Library.
+   *
+   * Deliberately taken from the ROW rather than from a route param: a deep link can lie
+   * about where it came from, but it cannot lie about the state in the database.
+   */
+  state: 'pending' | 'watched';
 };
 
 /**
@@ -113,6 +122,8 @@ type MovieRow = {
   release_year: number | null;
   runtime: number | null;
   overview: string | null;
+  /** Wikipedia-derived, only where Movie of the Night's overview said nothing. */
+  synopsis: string | null;
   backdrop_url: string | null;
 };
 
@@ -160,7 +171,15 @@ export default function WatchingTonight() {
   const { width, height } = useWindowDimensions();
   const { session } = useAuth();
   const reduceMotion = useReducedMotion();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  /**
+   * `state` is a HINT and nothing more. The row read below is the authority for every
+   * decision on this screen; this exists only so the LOADING frame knows whether to draw
+   * the "Watching tonight" title card. Without it, opening a movie you watched weeks ago
+   * flashes that claim for the length of one database read before correcting itself.
+   *
+   * Absent, wrong or malicious, the worst it can do is show or omit an eyebrow for ~300ms.
+   */
+  const { id, state: hinted } = useLocalSearchParams<{ id?: string; state?: string }>();
 
   const userId = session?.user.id ?? null;
 
@@ -207,14 +226,18 @@ export default function WatchingTonight() {
 
       const { data, error } = await supabase
         .from('user_movie')
-        .select('why, movie:movie_id(id, title, poster_url, release_year, runtime, overview, backdrop_url)')
+        .select('state, why, movie:movie_id(id, title, poster_url, release_year, runtime, overview, synopsis, backdrop_url)')
         .eq('user_id', userId)
         .eq('movie_id', id)
-        .eq('state', 'pending')
+        // Both states this screen serves. `not_watched` is deliberately excluded: it is
+        // not on the shelf and there is nothing here to say about it.
+        .in('state', ['pending', 'watched'])
         .maybeSingle();
       if (!live) return;
 
-      const row = data as unknown as { why: string | null; movie: MovieRow } | null;
+      const row = data as unknown as
+        | { state: 'pending' | 'watched'; why: string | null; movie: MovieRow }
+        | null;
       const m = row?.movie;
       if (error || !m) {
         setStatus('gone');
@@ -234,10 +257,17 @@ export default function WatchingTonight() {
         posterUrl: m.poster_url,
         releaseYear: m.release_year,
         runtime: m.runtime,
-        overview: m.overview,
+        /*
+         * The Wikipedia-derived synopsis when there is one, otherwise Movie of the Night's
+         * overview. This screen reads the `movie` row directly, so it does NOT get the
+         * coalesce that `suggest_candidates` applies for the picks screen — it has to do
+         * it here or it would show the thin line the whole exercise replaced.
+         */
+        overview: m.synopsis ?? m.overview,
         backdropUrl: m.backdrop_url,
         why: row?.why ?? null,
         service,
+        state: row!.state,
       });
       setStatus('ready');
     })();
@@ -337,10 +367,14 @@ export default function WatchingTonight() {
    */
   const chrome = (
     <>
-      <View style={styles.titleCard} pointerEvents="none">
-        <View style={styles.rule} />
-        <Text style={styles.eyebrow}>Watching tonight</Text>
-      </View>
+      {/* The WHOLE card goes, not just its words: the brand rule under an absent eyebrow
+          is a red dash floating in the dark, which reads as a rendering fault. */}
+      {hinted === 'watched' ? null : (
+        <View style={styles.titleCard} pointerEvents="none">
+          <View style={styles.rule} />
+          <Text style={styles.eyebrow}>Watching tonight</Text>
+        </View>
+      )}
       <Pressable
         onPress={close}
         accessibilityRole="button"
@@ -386,6 +420,16 @@ export default function WatchingTonight() {
    * what the top of this screen was always supposed to be; the blurred poster it replaced
    * was a 3x upscale wearing a blur to hide it.
    */
+  /**
+   * The whole difference between the two screens, in one line.
+   *
+   * A watched movie is a LOOK BACK: the eyebrow would be a false claim, "Finished it" would
+   * offer to do something already done, and the why line was written for a night that has
+   * passed. Everything else — the backdrop, the poster, the title, the plot, and the way
+   * out to the service — is just as useful afterwards as before.
+   */
+  const readOnly = movie.state === 'watched';
+
   const BAND = height * 0.34;
   /** The top-inset floor this app uses everywhere; see "The top-inset trap". */
   const topPad = Math.max(insets.top, 22) + 14;
@@ -429,7 +473,12 @@ export default function WatchingTonight() {
         Only the close X stays pinned — it is the way off this screen and must not scroll
         away.
       */}
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+      {/* With no button below it the scroller runs to the screen's edge, so in read-only
+          mode it carries the bottom inset that the foot was providing. */}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[styles.scroll, readOnly && { paddingBottom: insets.bottom + 28 }]}
+      >
         <View style={{ height: BAND }}>
           <Animated.View style={[StyleSheet.absoluteFill, artStyle]} pointerEvents="none">
             {movie.backdropUrl ? (
@@ -459,11 +508,15 @@ export default function WatchingTonight() {
             />
           </Animated.View>
 
-          {/* On the band and travelling with it, so the announcement stays with the art. */}
-          <View style={[styles.titleCard, { marginTop: topPad }]} pointerEvents="none">
-            <View style={styles.rule} />
-            <Text style={styles.eyebrow}>Watching tonight</Text>
-          </View>
+          {/* On the band and travelling with it, so the announcement stays with the art.
+              Gone entirely on a look back — the band's own height is fixed, so nothing
+              below it moves. */}
+          {readOnly ? null : (
+            <View style={[styles.titleCard, { marginTop: topPad }]} pointerEvents="none">
+              <View style={styles.rule} />
+              <Text style={styles.eyebrow}>Watching tonight</Text>
+            </View>
+          )}
         </View>
 
         {/*
@@ -548,6 +601,21 @@ export default function WatchingTonight() {
                     <Text style={styles.openLabel}>{movie.service.name}</Text>
                   )}
                 </Pressable>
+              ) : readOnly ? (
+                /*
+                  Nothing to open: `resolveService` found no row for this movie on the
+                  user's services in their country, so either it has left the catalog or
+                  they no longer pay for what carried it.
+
+                  It keeps the button's 50pt slot so the geometry above — which centres this
+                  block between the meta line and the poster's foot — is unchanged, but it
+                  is deliberately NOT a pill. A white box here would read as a control that
+                  does nothing, which is the failure this app keeps having to design out.
+                  A plain muted word, aligned with the title, reads as a statement.
+                */
+                <View style={[styles.unavailable, { marginTop: openOffset }]}>
+                  <Text style={styles.unavailableLabel}>Unavailable</Text>
+                </View>
               ) : null}
             </View>
 
@@ -570,7 +638,13 @@ export default function WatchingTonight() {
             heading — because it is the same thing said in the same voice, and the user has
             just read it one screen ago.
           */}
-          {movie.why ? (
+          {/*
+            ⚠ `readOnly` is doing real work here — do not simplify this to `movie.why`.
+            `why` lives on the user_movie row, so a movie that was pending KEEPS the line it
+            was given when it becomes watched. Without this test the look-back screen would
+            still be explaining why it was picked for a night that is over.
+          */}
+          {movie.why && !readOnly ? (
             <View style={styles.why}>
               <Text style={styles.whyHeading}>Why this one</Text>
               <Text style={styles.whyBody}>{movie.why}</Text>
@@ -604,26 +678,31 @@ export default function WatchingTonight() {
       */}
       <LinearGradient
         colors={['rgba(18,18,18,0)', ground]}
-        style={[styles.fade, { bottom: insets.bottom + 20 + 54 }]}
+        // Sits on top of whatever ends the screen: the button when there is one, the
+        // bottom of the page when there is not.
+        style={[styles.fade, { bottom: readOnly ? insets.bottom : insets.bottom + 20 + 54 }]}
         pointerEvents="none"
       />
 
-      <Animated.View
-        style={[styles.foot, { paddingBottom: insets.bottom + 20 }, footStyle]}
-      >
-        <Pressable
-          onPress={watched}
-          disabled={saving}
-          accessibilityRole="button"
-          accessibilityLabel="Finished it"
-          style={({ pressed }) => [styles.watched, pressed && styles.pressed]}
+      {/* The commitment's own control. A movie already watched has nothing to finish. */}
+      {readOnly ? null : (
+        <Animated.View
+          style={[styles.foot, { paddingBottom: insets.bottom + 20 }, footStyle]}
         >
-          {/* "I've watched it" was accurate and clumsy. This finishes the sentence the
-              screen opens with — the header says Watching tonight, this says it is done.
-              Adam's copy to settle; alternatives that also work: "All done", "Watched it". */}
-          <Text style={styles.watchedLabel}>Finished it</Text>
-        </Pressable>
-      </Animated.View>
+          <Pressable
+            onPress={watched}
+            disabled={saving}
+            accessibilityRole="button"
+            accessibilityLabel="Finished it"
+            style={({ pressed }) => [styles.watched, pressed && styles.pressed]}
+          >
+            {/* "I've watched it" was accurate and clumsy. This finishes the sentence the
+                screen opens with — the header says Watching tonight, this says it is done.
+                Adam's copy to settle; alternatives that also work: "All done", "Watched it". */}
+            <Text style={styles.watchedLabel}>Finished it</Text>
+          </Pressable>
+        </Animated.View>
+      )}
     </View>
   );
 }
@@ -736,6 +815,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   openLabel: { color: '#000', fontSize: 15, fontWeight: '700' },
+
+  /* Holds the Open button's slot exactly, so the block's measured centring is unchanged,
+     but draws no box — a statement, not a control that refuses to work. Left-aligned to
+     the title above it rather than centred in a pill that is not there. */
+  unavailable: { height: OPEN_HEIGHT, justifyContent: 'center' },
+  unavailableLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 15, fontWeight: '600' },
   // Width is a placeholder until onLoad reports the artwork's real ratio — see logoAspect.
   openLogo: { height: LOGO_HEIGHT, width: 56 },
 
