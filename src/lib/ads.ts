@@ -1,8 +1,10 @@
 import Constants from 'expo-constants';
 import { requestTrackingPermissionsAsync } from 'expo-tracking-transparency';
+import { Platform } from 'react-native';
 import mobileAds, {
   AdEventType,
   AdsConsent,
+  AdsConsentPrivacyOptionsRequirementStatus,
   InterstitialAd,
   TestIds,
 } from 'react-native-google-mobile-ads';
@@ -33,16 +35,13 @@ import mobileAds, {
  * WITHOUT one crashes the app on launch. Reading the same plugin config the build read is
  * the only version of this check that cannot go stale.
  *
- * ⚠ THE IDS IN `app.json` ARE GOOGLE'S PUBLIC TEST IDS, NOT ADAM'S.
- * `ca-app-pub-3940256099942544~1458002511` / `~3347511713` are the sample app ids from
- * Google's own documentation. They are there because the SDK crashes on launch without
- * SOME app id and the AdMob account does not exist yet — see THE LIST #22.
+ * iOS carries Adam's real app id (`~3559947928`, AdMob account `pub-3961424000145461`).
  *
- * They MUST be replaced with the real ones before any App Store or TestFlight submission.
- * Nothing enforces that; it is a line in THE LIST and this comment.
- *
- * There is no invalid-traffic risk in the meantime: `UNIT_ID` below is `TestIds` in BOTH
- * branches, so every ad requested is a test unit regardless of build configuration.
+ * ⚠ `androidAppId` IS STILL GOOGLE'S PUBLIC SAMPLE ID (`ca-app-pub-3940256099942544`).
+ * There is no Android app in the AdMob account, and the plugin must write SOME id or the
+ * Google SDK crashes the app on launch. It is harmless while nothing ships for Android —
+ * `UNIT_ID` below keeps Android on `TestIds` — but it must be replaced before any Play
+ * Store build, together with the Android half of `UNIT_ID`.
  */
 function configured(): boolean {
   const plugins = Constants.expoConfig?.plugins ?? [];
@@ -57,13 +56,37 @@ function configured(): boolean {
 export const adsSupported = configured();
 
 /**
- * TEST UNITS UNTIL ADAM'S OWN ARE IN. `TestIds` is the library's own platform-aware
- * constant, so nothing here hardcodes a Google id that could be transcribed wrong. Test
- * units always fill, which makes them the only way to see this working before an account
- * exists — and the only safe thing to point at, because requesting a REAL unit from a
- * development build is what gets an AdMob account suspended for invalid traffic.
+ * The interstitial ad unit: test ads in development, Adam's real unit in a release build.
+ *
+ * ⚠ ONLY iOS HAS A REAL UNIT, and `Platform.select` is not decoration. An AdMob ad unit id
+ * belongs to the app it was created under, so requesting the iOS unit from an Android build
+ * asks for inventory that does not exist and fails SILENTLY — no ad, no error. Android
+ * stays on `TestIds` until an Android app exists in the AdMob account; at that point this
+ * is one line, and `androidAppId` in `app.json` is the other.
+ *
+ * ⚠ `__DEV__` IS FALSE IN A RELEASE BUILD, INCLUDING ON ADAM'S OWN PHONE — which is how
+ * this app is tested. So the real unit is live during device testing, and `TEST_DEVICES`
+ * below is what keeps that from being invalid traffic.
  */
-const UNIT_ID = __DEV__ ? TestIds.INTERSTITIAL : TestIds.INTERSTITIAL;
+const UNIT_ID = __DEV__
+  ? TestIds.INTERSTITIAL
+  : Platform.select({
+      ios: 'ca-app-pub-3961424000145461/1280917292',
+      default: TestIds.INTERSTITIAL,
+    });
+
+/**
+ * Devices served TEST ads even from a release build.
+ *
+ * ⚠ NOT OPTIONAL NOW THAT `UNIT_ID` IS REAL. A Release build on a physical device is how
+ * this app gets tested, and every such run would otherwise request genuine ads against our
+ * own inventory. Google treats publisher-generated impressions as invalid traffic, and the
+ * remedy is account suspension rather than a warning.
+ *
+ * To fill it, run the app and take the id out of the SDK's own console line:
+ *   "To get test ads on this device, set ... testDeviceIdentifiers = @[ @\"<hex>\" ]"
+ */
+const TEST_DEVICES: string[] = [];
 
 let started = false;
 
@@ -89,6 +112,43 @@ let started = false;
 export async function primeAds(): Promise<void> {
   if (!adsSupported) return;
   if (await start()) preload();
+}
+
+/**
+ * Whether this user must be offered a way to CHANGE their consent, and the form that does
+ * it. AdMob calls this pair "the revocation link" and its publish dialog will not let a
+ * consent message go live without reminding you to add one.
+ *
+ * ⚠ IT IS A GDPR OBLIGATION, NOT A FEATURE. Consent that cannot be withdrawn is not
+ * consent, so someone who agreed once has to be able to change their mind later, from
+ * somewhere they can always reach. Google decides per user whether it applies, so outside
+ * the EEA/UK this answers false and the Profile row simply never appears — which is why
+ * the requirement is READ rather than hard-coded to a country list.
+ *
+ * Read it AFTER `primeAds()`: `requestInfoUpdate` is what populates the status, and asking
+ * first returns UNKNOWN.
+ */
+export async function adPrivacyOptionsRequired(): Promise<boolean> {
+  if (!adsSupported) return false;
+  try {
+    const info = await AdsConsent.getConsentInfo();
+    return (
+      info.privacyOptionsRequirementStatus ===
+      AdsConsentPrivacyOptionsRequirementStatus.REQUIRED
+    );
+  } catch {
+    // A failed read hides the row. A settings row that opens nothing is worse than one
+    // that is absent, and this runs on every visit to the Profile tab.
+    return false;
+  }
+}
+
+/**
+ * Presents Google's own consent-withdrawal form. The SDK owns and draws it, exactly as it
+ * owns the ad — there is nothing for us to lay out, and the promise settles when it closes.
+ */
+export async function showAdPrivacyOptions(): Promise<void> {
+  await AdsConsent.showPrivacyOptionsForm();
 }
 
 /**
@@ -198,6 +258,9 @@ async function run(): Promise<boolean> {
   }
 
   try {
+    // Before initialize(), per Google: the configuration has to be in place before the SDK
+    // makes its first request, or the first ad of the session ignores it.
+    await mobileAds().setRequestConfiguration({ testDeviceIdentifiers: TEST_DEVICES });
     await mobileAds().initialize();
     started = true;
     return true;

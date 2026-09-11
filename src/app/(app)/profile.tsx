@@ -1,11 +1,12 @@
 import Constants from 'expo-constants';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { changeCountry, deleteAccount } from '@/lib/account';
+import { adPrivacyOptionsRequired, showAdPrivacyOptions } from '@/lib/ads';
 import { useAuth } from '@/lib/auth';
 import { countryName } from '@/lib/countries';
 import {
@@ -122,6 +123,30 @@ export default function Profile() {
    */
   const [hasPassword, setHasPassword] = useState(false);
   const [serviceCount, setServiceCount] = useState<number | null>(null);
+  /**
+   * Whether Google requires a consent-withdrawal entry point for this user. False outside
+   * the EEA/UK, and false on web, so the row is absent rather than inert.
+   */
+  const [adPrivacy, setAdPrivacy] = useState(false);
+
+  /**
+   * On FOCUS, not on mount. Consent status is populated by `primeAds()` from the app shell,
+   * which is still in flight while the tabs are mounting — so a mount-only read on a first
+   * launch can answer before Google has decided, and this tab then stays mounted showing
+   * that answer until the app is restarted. That is the stale-tab trap this project has
+   * already paid for twice; see CLAUDE.md.
+   */
+  useFocusEffect(
+    useCallback(() => {
+      let live = true;
+      void adPrivacyOptionsRequired().then((req) => {
+        if (live) setAdPrivacy(req);
+      });
+      return () => {
+        live = false;
+      };
+    }, []),
+  );
 
   useEffect(() => {
     supportedCountries()
@@ -284,6 +309,31 @@ export default function Profile() {
           leads="away"
           onPress={() => openPage(SUPPORT_URL, 'support page')}
         />
+        {/*
+          The consent-withdrawal entry point AdMob calls "the revocation link". Present only
+          where Google says consent applies, so most users never see it — which is why it is
+          keyed on `adPrivacy` rather than rendered always and disabled.
+
+          `leads="screen"` because Google's SDK presents its own form over the app and the
+          user comes back here afterwards: not a browser hand-off, not an action in place.
+
+          ⚠ THE ICON IS A PLACEHOLDER. Every other mark in this screen is a filled Phosphor
+          glyph at a 256 box, and re-using ShieldCheck puts the same drawing twice in one
+          section. It needs its own — see CLAUDE.md, Adam supplies the SVG and it is
+          transcribed, the way ShuffleIcon was.
+        */}
+        {adPrivacy ? (
+          <Row
+            icon={<ShieldCheckIcon size={25} color={ICON} />}
+            label="Ad privacy settings"
+            leads="screen"
+            onPress={() => {
+              void showAdPrivacyOptions().catch(() =>
+                announce('Could not open ad privacy settings.'),
+              );
+            }}
+          />
+        ) : null}
 
         {/*
           Apart, under no header, exactly as the reference leaves Sign Out. Neither takes a

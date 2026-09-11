@@ -21,3 +21,15 @@ export function showLoadingAd(): Promise<'shown' | 'skipped'> {
 export function primeAds(): Promise<void> {
   return Promise.resolve();
 }
+
+/**
+ * No consent was ever collected here, so there is nothing to withdraw and no row to draw.
+ * Both halves are stubbed so `profile.tsx` can import them unconditionally.
+ */
+export function adPrivacyOptionsRequired(): Promise<boolean> {
+  return Promise.resolve(false);
+}
+
+export function showAdPrivacyOptions(): Promise<void> {
+  return Promise.resolve();
+}
