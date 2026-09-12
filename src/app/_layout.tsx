@@ -26,7 +26,7 @@ const SIGNED_OUT_SCREENS = ['welcome', 'email', 'name', 'create', 'signin'];
  * stage flips to signed-in while the user is still standing on it, and without this the
  * gate throws them into the app before the screen can send them on to the questions.
  */
-const SETUP_SCREENS = ['create', 'birthdate', 'country', 'services', 'ready'];
+const SETUP_SCREENS = ['create', 'birthdate', 'country', 'services', 'seen', 'ready'];
 
 /**
  * Root-level routes the gate does not police, in EITHER direction.

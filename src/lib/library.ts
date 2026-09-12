@@ -109,6 +109,37 @@ export async function searchCatalog(query: string, limit = 60): Promise<CatalogM
 }
 
 /**
+ * A page of the catalog, best-rated first. Backs onboarding's "already seen" grid, where
+ * the user marks what they have watched before the app starts suggesting things.
+ *
+ * Deliberately NOT filtered by country or services, for the same reason `searchCatalog`
+ * is not: a movie you have seen is a movie you have seen, and the point of the screen is
+ * to stop the app offering it back. Filtering to their own services would also quietly
+ * change the grid depending on which boxes they ticked a screen earlier.
+ *
+ * ⚠ THE `id` TIEBREAK IS LOAD-BEARING, not tidiness. `range()` paging over a plain
+ * `order('rating')` has no defined order among the many movies sharing a rating — the
+ * catalog has hundreds at each value — so successive pages can repeat rows and skip
+ * others. Every page needs a total order, and `id` is the only unique column here.
+ */
+export async function catalogPage(offset: number, limit = 60): Promise<CatalogMovie[]> {
+  const { data, error } = await supabase
+    .from('movie')
+    .select('id, title, release_year, poster_url')
+    .order('rating', { ascending: false, nullsFirst: false })
+    .order('id', { ascending: true })
+    .range(offset, offset + limit - 1);
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((m) => ({
+    id: m.id as string,
+    title: m.title as string,
+    releaseYear: m.release_year as number | null,
+    posterUrl: m.poster_url as string | null,
+  }));
+}
+
+/**
  * Drops a movie out of the library entirely. The spec calls this "remove from watched
  * list"; the UI says "Remove from library" everywhere, because the user is only ever
  * shown one place.
