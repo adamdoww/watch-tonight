@@ -10,7 +10,12 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.watchtonight.app",
-      "usesAppleSignIn": true
+      "usesAppleSignIn": true,
+      "appleTeamId": "E2TWLFD6U6",
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.watchtonight.app",
