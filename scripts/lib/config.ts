@@ -1,8 +1,13 @@
 /**
- * Countries live here, not in a migration. Adding the UK and US in Phase 6 is an edit
- * to this array plus a populate run — no schema change.
+ * Countries live here, not in a migration. Adding the UK and US was an edit to this array
+ * plus a populate run — no schema change, which is architecture rule 4 paying off.
+ *
+ * Italy was removed 2026-09-12. It was a development fixture, never a launch market, and
+ * its availability data had gone stale. GB and US are the launch markets, each populated
+ * with `--top=2000` rather than in full — see populate-catalog's header for why that fits
+ * inside the free tier when two full catalogs would not.
  */
-export const SUPPORTED_COUNTRIES = ['IT'] as const;
+export const SUPPORTED_COUNTRIES = ['GB', 'US'] as const;
 
 /**
  * Spec: "Only major global streaming services are supported. No country-specific or

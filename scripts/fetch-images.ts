@@ -15,6 +15,7 @@
  * movie it touches at no extra cost.
  */
 import { upsertShows } from './lib/catalog';
+import { SUPPORTED_COUNTRIES } from './lib/config';
 import { db } from './lib/db';
 import { StreamingAvailability } from './lib/sa';
 
@@ -29,7 +30,7 @@ async function main() {
     process.exit(1);
   }
 
-  const country = (arg('country') ?? 'IT').toUpperCase();
+  const country = (arg('country') ?? SUPPORTED_COUNTRIES[0]).toUpperCase();
   const { data: services } = await db
     .from('country_service').select('service_id').eq('country_code', country);
   const supported = new Set((services ?? []).map((s) => s.service_id as string));

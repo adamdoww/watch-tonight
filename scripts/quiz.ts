@@ -11,7 +11,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { QUIZ_MODEL } from '../src/quiz/pick';
 import { MAIN_QUIZ, type QuizAnswers } from '../src/quiz/questions';
 import { refreshQuiz, startQuiz, type QuizSet } from '../src/quiz/session';
-import { parseArgs } from './lib/config';
+import { parseArgs, SUPPORTED_COUNTRIES } from './lib/config';
 import { db } from './lib/db';
 
 const PERSONAS: Record<string, QuizAnswers> = {
@@ -60,7 +60,7 @@ async function main() {
   const answers = PERSONAS[personaName];
   if (!answers) throw new Error(`Unknown persona '${personaName}'. Try: ${Object.keys(PERSONAS).join(', ')}`);
 
-  const country = (args.country ?? 'IT').toUpperCase();
+  const country = (args.country ?? SUPPORTED_COUNTRIES[0]).toUpperCase();
   const services = (args.services ?? 'netflix,prime').split(',');
   const poolSize = Number(args.pool ?? 30);
 

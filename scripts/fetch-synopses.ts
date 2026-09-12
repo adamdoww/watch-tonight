@@ -70,6 +70,7 @@ Also:
 - Never use the word "film". Do not refer to "the movie" or "this story" — describe what happens.
 - No critical praise. Not a review.
 - Plain words, no all-caps, and do not open with the title.
+- American spelling throughout: color, favorite, theater, realize, catalog, gray. Never the British form.
 Return the blurb only.`;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -220,6 +221,10 @@ async function main() {
       .from('movie')
       .select('id,title,imdb_id,overview')
       .not('fx_at', 'is', null)
+      // Movies that already have one are left alone. Not just to save the $0.0017: the
+      // existing text has been read and accepted, and regenerating would silently swap it
+      // for a different, unreviewed blurb. Re-do one deliberately by nulling its synopsis.
+      .is('synopsis', null)
       .range(from, from + 999);
     if (error) throw new Error(error.message);
     if (!data?.length) break;

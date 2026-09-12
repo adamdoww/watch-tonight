@@ -19,6 +19,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 
+import { SUPPORTED_COUNTRIES } from './lib/config';
 import { db } from './lib/db';
 import { serverEnv } from './lib/env';
 
@@ -90,7 +91,7 @@ async function main() {
   const userId = created.user.id;
 
   try {
-    await db.from('profile').insert({ id: userId, name: 'Flow 5', email: EMAIL, country_code: 'IT' });
+    await db.from('profile').insert({ id: userId, name: 'Flow 5', email: EMAIL, country_code: SUPPORTED_COUNTRIES[0] });
     await db.from('user_service').insert([
       { user_id: userId, service_id: 'netflix' },
       { user_id: userId, service_id: 'prime' },

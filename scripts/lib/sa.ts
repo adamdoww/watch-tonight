@@ -66,10 +66,24 @@ export type ChangeItem = {
 export class StreamingAvailability {
   requestCount = 0;
 
+  /**
+   * The account's real monthly position, read off every response rather than tracked here.
+   * `--max-requests` only bounds ONE run; this is the number that actually matters, because
+   * the quota is a hard cap with no overage shared across every run in the month.
+   *
+   *   x-quota-granted: 1000   x-quota-used: 134   x-quota-reset: 2026-10-01T00:00:00Z
+   */
+  quota: { granted: number; used: number; reset: string } | null = null;
+
   constructor(
     private readonly maxRequests: number,
     private readonly throttleMs = 250,
   ) {}
+
+  /** Requests left this month, or null if no response has been seen yet. */
+  get quotaRemaining(): number | null {
+    return this.quota ? this.quota.granted - this.quota.used : null;
+  }
 
   private async get<T>(path: string, params: Record<string, string | undefined>): Promise<T> {
     if (this.requestCount >= this.maxRequests) throw new RequestBudgetExhausted(this.maxRequests);
@@ -81,6 +95,12 @@ export class StreamingAvailability {
     for (let attempt = 0; ; attempt++) {
       this.requestCount++;
       const res = await fetch(url, { headers: { 'X-API-Key': serverEnv.saApiKey } });
+
+      const granted = Number(res.headers.get('x-quota-granted'));
+      const used = Number(res.headers.get('x-quota-used'));
+      if (Number.isFinite(granted) && Number.isFinite(used) && granted > 0) {
+        this.quota = { granted, used, reset: res.headers.get('x-quota-reset') ?? '' };
+      }
 
       if (res.ok) {
         if (this.throttleMs) await sleep(this.throttleMs);
@@ -132,6 +152,17 @@ export class StreamingAvailability {
      * full one.
      */
     ratingMin?: number;
+    /**
+     * Sort order. `rating` with `orderDirection: 'desc'` is what makes a "top N movies"
+     * pass possible at all: the API reports no total count, so without an ordering the
+     * only way to bound a populate is a rating floor whose yield you cannot predict.
+     * Ordered, the cost is exactly N / 20 requests and the run stops when it has N.
+     *
+     * Verified against the live API 2026-09-12 for gb and us — the cursor comes back as
+     * `<id>:<rating>`, descending.
+     */
+    orderBy?: 'original_title' | 'rating' | 'popularity';
+    orderDirection?: 'asc' | 'desc';
   }) {
     return this.get<{ shows: Show[]; hasMore: boolean; nextCursor?: string }>(
       '/shows/search/filters',
@@ -141,6 +172,8 @@ export class StreamingAvailability {
         catalogs: args.catalogs.join(','),
         show_original_language: args.language,
         rating_min: args.ratingMin?.toString(),
+        order_by: args.orderBy,
+        order_direction: args.orderDirection,
         cursor: args.cursor,
       },
     );

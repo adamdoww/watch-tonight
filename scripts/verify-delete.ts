@@ -23,6 +23,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 
+import { SUPPORTED_COUNTRIES } from './lib/config';
 import { db } from './lib/db';
 import { serverEnv } from './lib/env';
 
@@ -70,7 +71,7 @@ async function main() {
   try {
     // ---- Fill every table that hangs off the account ---------------------------------
     await db.from('profile').insert({
-      id: userId, name: 'Delete Me', email: EMAIL, country_code: 'IT',
+      id: userId, name: 'Delete Me', email: EMAIL, country_code: SUPPORTED_COUNTRIES[0],
     });
     await db.from('user_service').insert([
       { user_id: userId, service_id: 'netflix' },

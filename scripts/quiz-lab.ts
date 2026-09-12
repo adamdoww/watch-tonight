@@ -23,7 +23,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { pickMovies, QUIZ_MODEL, type Candidate } from '../src/quiz/pick';
 import { MAIN_QUIZ, type QuizQuestion } from '../src/quiz/questions';
 import { LAB_PERSONAS } from './lib/lab-personas';
-import { parseArgs } from './lib/config';
+import { parseArgs, SUPPORTED_COUNTRIES } from './lib/config';
 import { db } from './lib/db';
 
 const LAB_EMAIL = 'quiz-lab@watchtonight.local';
@@ -148,7 +148,7 @@ function report(title: string, runs: Run[]) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const country = (args.country ?? 'IT').toUpperCase();
+  const country = (args.country ?? SUPPORTED_COUNTRIES[0]).toUpperCase();
   const services = (args.services ?? 'netflix,prime').split(',');
   const perGenre = Number(args.perGenre ?? 14);
   const personaName = args.persona ?? 'wired';

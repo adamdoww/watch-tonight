@@ -62,6 +62,7 @@
     "catalog:populate": "tsx scripts/populate-catalog.ts",
     "catalog:sync": "tsx scripts/sync-catalog.ts",
     "catalog:bootstrap": "tsx scripts/bootstrap-services.ts",
+    "catalog:retire": "tsx scripts/retire-country.ts",
     "quiz": "tsx scripts/quiz.ts",
     "quiz:similar": "tsx scripts/quiz-similar.ts",
     "quiz:lab": "tsx scripts/quiz-lab.ts",
