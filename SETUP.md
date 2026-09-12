@@ -46,8 +46,8 @@ Skip for now.
 supabase link --project-ref <ref>   # connect the CLI
 supabase db push                    # apply the 4 migrations
 
-npm run catalog:bootstrap -- --country=IT              # ~2 requests
-npm run catalog:populate  -- --country=IT --max-requests=100   # measured, resumable
+npm run catalog:bootstrap -- --country=GB              # ~2 requests
+npm run catalog:populate  -- --country=GB --top=2000   # the N best-rated. Exactly N/20 requests
 ```
 
 The populate run prints how many API requests it consumed. That number decides when
@@ -60,9 +60,9 @@ the UK and US get added, and whether the free tier stretches or the $49 tier is 
 | `npm run web` | Expo on web |
 | `npm run ios` | Builds and installs on a connected iPhone. **Not Expo Go** — see below |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm run catalog:bootstrap -- --country=IT` | Services + genres. ~2 requests. |
-| `npm run catalog:populate -- --country=IT --max-requests=N` | Initial catalog. Capped, resumable. |
-| `npm run catalog:sync -- --country=IT` | Incremental sync. Not on a cron yet — run manually during dev. |
+| `npm run catalog:bootstrap -- --country=GB` | Services + genres. ~2 requests. |
+| `npm run catalog:populate -- --country=GB --top=2000` | The N best-rated movies. Costs exactly N/20 requests. |
+| `npm run catalog:sync -- --country=GB` | Incremental sync. Not on a cron yet — run manually during dev. |
 | `npm run quiz -- --persona=tired` | Full main quiz, end to end. |
 | `npm run quiz -- --persona=gripping --refresh=3` | Proves refreshes 1 and 2 cost nothing. |
 | `npm run quiz:similar -- --title="Fight Club"` | Movie-based quiz (Flow 2). |
