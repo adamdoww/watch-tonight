@@ -112,6 +112,7 @@ Rules:
 - Never write a number, in digits or in words. No runtime, no year, no count of anything.
 - Never mention cinematography, lighting, camera work, directing, editing or plot construction. Say how it feels to watch instead. Never name a director or credit anyone for how a movie was made. Naming an actor who is in it is fine.
 - Say "movie", never "film". Not once.
+- American spelling throughout: color, favorite, theater, realize, catalog, gray. Never the British form.
 - Warm, plain, conversational. Never sound like a critic, and never sound like the back of a case. No masterpiece, masterwork, masterclass, tour de force, gem, essential or definitive.
 - Never talk about the app, scrolling, or how the movie was chosen. The other movies you were given are invisible to them, so never compare against them or imply there are others — no "shorter than the rest", no "the best of these".
 - Never mention scores, ratings, rankings or lists. Those are yours, not theirs.
@@ -281,6 +282,7 @@ Rules:
 - Say in one short sentence how it connects to what they liked. Name the original movie.
 - Never mention cinematography, lighting, camera work, directing, editing or plot construction. Say how it feels to watch instead.
 - Say "movie", never "film". Not once.
+- American spelling throughout: color, favorite, theater, realize, catalog, gray. Never the British form.
 - Warm, plain, conversational. Never sound like a movie critic.
 - Under 25 words per sentence.
 - Only ever use ids from the list you are given.`;

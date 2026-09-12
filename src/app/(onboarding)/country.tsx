@@ -73,7 +73,7 @@ export default function CountryScreen() {
       <FormStep
         title="About you"
         question="Where do you watch?"
-        helper="Streaming catalogues differ by country, so this decides what we can offer you."
+        helper="Streaming catalogs differ by country, so this decides what we can offer you."
         dismissTo="/"
         error={error}
         nextDisabled={!selected || busy}

@@ -377,7 +377,7 @@ export default function Profile() {
                 Wikipedia
               </Text>
               , used under{' '}
-              <Text style={styles.creditLink} onPress={() => openPage(CC_BY_SA_URL, 'licence')}>
+              <Text style={styles.creditLink} onPress={() => openPage(CC_BY_SA_URL, 'license')}>
                 CC BY-SA 4.0
               </Text>
             </Text>
