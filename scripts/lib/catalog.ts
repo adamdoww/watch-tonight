@@ -38,7 +38,21 @@ function chunk<T>(rows: T[], size = CHUNK): T[][] {
   return out;
 }
 
-export type UpsertCounts = { movies: number; availability: number };
+/**
+ * `ids` is every movie row this call wrote, and the nightly sync cannot work without it.
+ *
+ * A movie the sync adds arrives with no `fx_*`, no pace/attention/fame, no series link
+ * and no synopsis — and a movie with no effect scores takes the -5 no-match penalty, so
+ * it can never reach a shortlist. The enrichment scripts therefore have to be pointed at
+ * exactly these ids: ordering their unscored pool by rating would score the backlog and
+ * never reach a low-rated new arrival.
+ *
+ * Updated rows are included as well as new ones, deliberately. Every consumer filters to
+ * the work still outstanding (`enriched_at is null`, `fx_at is null`, `synopsis is null`),
+ * so handing over a movie that is already complete costs one indexed lookup and nothing
+ * else — and that is far safer than trying to tell 'new' from 'updated' here.
+ */
+export type UpsertCounts = { movies: number; availability: number; ids: string[] };
 
 /**
  * Writes a batch of shows and their availability for one country.
@@ -57,7 +71,7 @@ export async function upsertShows(
   language?: string,
 ): Promise<UpsertCounts> {
   const movies = shows.filter((s) => s.showType === 'movie');
-  if (movies.length === 0) return { movies: 0, availability: 0 };
+  if (movies.length === 0) return { movies: 0, availability: 0, ids: [] };
 
   const movieRows = movies.map((s) => ({
     id: s.id,
@@ -138,5 +152,5 @@ export async function upsertShows(
     if (error) throw new Error(`availability upsert: ${error.message}`);
   }
 
-  return { movies: movieRows.length, availability: availRows.length };
+  return { movies: movieRows.length, availability: availRows.length, ids: movieRows.map((r) => r.id) };
 }

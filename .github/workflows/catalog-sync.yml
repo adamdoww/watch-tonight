@@ -1,0 +1,78 @@
+# The nightly catalog sync.
+#
+# WHY IT RUNS HERE AND NOT ON A LAPTOP. Availability rots: a movie that leaves Netflix
+# stays in the database until a sync notices, and the app goes on offering it — which is
+# the single promise it makes. A job that only runs when a particular Mac happens to be
+# awake, in a country that changes, is not a schedule.
+#
+# ⚠ THE REPOSITORY IS PUBLIC AND THE SECRETS ARE NOT. Repository secrets are never exposed
+# to workflows triggered from forks, and the only triggers here are `schedule` and a manual
+# `workflow_dispatch`, both of which run from this repository. Do not add a
+# `pull_request` trigger to this file.
+name: Nightly catalog sync
+
+on:
+  schedule:
+    # 04:00 UTC — the quiet end of the evening in the US and before the morning in the UK,
+    # so a run that misbehaves is not doing it while anyone is using the app.
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      countries:
+        description: 'Countries to sync, comma separated'
+        default: 'GB,US'
+      no-finish:
+        description: 'Skip enrichment/scoring (spends no AI money)'
+        type: boolean
+        default: false
+
+# One sync at a time. Two overlapping runs would both read the same `from` timestamp and
+# pay twice for the same window.
+concurrency:
+  group: catalog-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      STREAMING_AVAILABILITY_API_KEY: ${{ secrets.STREAMING_AVAILABILITY_API_KEY }}
+      STREAMING_AVAILABILITY_BASE_URL: ${{ secrets.STREAMING_AVAILABILITY_BASE_URL }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      SYNC_ALERT_EMAIL: ${{ secrets.SYNC_ALERT_EMAIL }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Sync GB
+        id: gb
+        # `continue-on-error` so a bad night in one country cannot stop the other from
+        # running. The job is still marked failed at the end, and the script has already
+        # emailed the reason by the time it exits non-zero.
+        continue-on-error: true
+        if: ${{ contains(inputs.countries || 'GB,US', 'GB') }}
+        run: npm run catalog:sync -- --country=GB --max-requests=40 ${{ inputs.no-finish && '--no-finish' || '' }}
+
+      - name: Sync US
+        id: us
+        continue-on-error: true
+        if: ${{ contains(inputs.countries || 'GB,US', 'US') }}
+        run: npm run catalog:sync -- --country=US --max-requests=40 ${{ inputs.no-finish && '--no-finish' || '' }}
+
+      - name: Fail the run if either country did not finish
+        if: ${{ steps.gb.outcome == 'failure' || steps.us.outcome == 'failure' }}
+        run: |
+          echo "GB: ${{ steps.gb.outcome }}   US: ${{ steps.us.outcome }}"
+          echo "The sync script has already emailed SYNC_ALERT_EMAIL with the reason."
+          exit 1

@@ -5,6 +5,7 @@
  *   npx tsx scripts/enrich-catalog.ts --max-batches=2          # try it, ~$0.02
  *   npx tsx scripts/enrich-catalog.ts                          # the lot, ~$2.66
  *   npx tsx scripts/enrich-catalog.ts --dry-run --max-batches=1
+ *   npx tsx scripts/enrich-catalog.ts --ids=a,b,c              # exactly these, for the sync
  *
  * Resumable: only rows with enriched_at null are fetched, so a stopped run picks up
  * where it left off. Capped: --max-batches is honoured like the catalog scripts, because
@@ -18,6 +19,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 
+import { logCatalogSpend } from './lib/ai-usage';
 import { ANCHORS, AXES, anchorLines } from './lib/anchors';
 import { parseArgs } from './lib/config';
 import { db } from './lib/db';
@@ -91,7 +93,37 @@ async function labelBatch(rows: Row[], client: Anthropic) {
   const valid = new Set(rows.map((r) => r.id));
   const labels = (res.parsed_output?.movies ?? []).filter((m) => valid.has(m.id));
   const known = labels.filter((m) => m.pace !== null && m.attention !== null).length;
-  return { labels, known, cost };
+  return {
+    labels,
+    known,
+    cost,
+    usage: {
+      input: u.input_tokens,
+      cached: u.cache_read_input_tokens ?? 0,
+      output: u.output_tokens,
+    },
+  };
+}
+
+type Label = { id: string; fame: number; pace: number | null; attention: number | null };
+
+/**
+ * Marks EVERY attempted row, not just the ones the model answered for, so a rerun cannot
+ * loop forever on movies it declines. A declined row keeps null pace/attention, which
+ * scores neutrally — that is the intended outcome, not a gap to retry.
+ */
+async function writeLabels(rows: Row[], labels: Label[]): Promise<void> {
+  const byId = new Map(labels.map((l) => [l.id, l]));
+  const stamp = new Date().toISOString();
+  const payload = rows.map((r) => {
+    const l = byId.get(r.id);
+    return {
+      id: r.id, title: r.title, enriched_at: stamp,
+      pace: l?.pace ?? null, attention: l?.attention ?? null, fame: l?.fame ?? null,
+    };
+  });
+  const { error } = await db.from('movie').upsert(payload, { onConflict: 'id' });
+  if (error) throw new Error(`writing batch: ${error.message}`);
 }
 
 async function main() {
@@ -102,6 +134,59 @@ async function main() {
   const dryRun = Boolean(args['dry-run']);
 
   const client = new Anthropic();
+
+  /*
+   * --ids labels exactly the movies named, and skips any that are already labelled.
+   *
+   * This is the hook the nightly sync needs, and the ordinary pass below cannot stand in
+   * for it: that one takes the unlabelled pool BEST-RATED FIRST, so against any backlog a
+   * low-rated new arrival is never reached. `score-effects` carries the same flag for the
+   * same reason.
+   *
+   * It returns before seedAnchors() deliberately. Adam's anchors are a whole-catalog
+   * operation keyed on title and year, and re-running them on every nightly sync would
+   * write to thousands of rows that have nothing to do with the handful just added.
+   */
+  if (args.ids) {
+    const wanted = String(args.ids).split(',').map((v) => v.trim()).filter(Boolean);
+    const rows: Row[] = [];
+    for (let i = 0; i < wanted.length; i += 200) {
+      const { data, error } = await db
+        .from('movie')
+        .select('id, title, release_year, runtime')
+        .in('id', wanted.slice(i, i + 200))
+        .is('enriched_at', null);
+      if (error) throw new Error(`fetching by id: ${error.message}`);
+      rows.push(...((data ?? []) as Row[]));
+    }
+    console.log(`  ${wanted.length} ids given, ${rows.length} still unlabelled`);
+    if (rows.length === 0) return;
+
+    const chunks: Row[][] = [];
+    for (let i = 0; i < rows.length; i += batchSize) chunks.push(rows.slice(i, i + batchSize));
+
+    let spent = 0;
+    let known = 0;
+    for (let i = 0; i < chunks.length; i += concurrency) {
+      const group = chunks.slice(i, i + concurrency);
+      const results = await Promise.all(group.map((c) => labelBatch(c, client)));
+      for (let j = 0; j < group.length; j++) {
+        const { labels, known: k, cost, usage } = results[j];
+        spent += cost;
+        known += k;
+        if (dryRun) continue;
+        await writeLabels(group[j], labels);
+        await logCatalogSpend({
+          purpose: 'enrich', model: MODEL,
+          inputTokens: usage.input, cachedInputTokens: usage.cached,
+          outputTokens: usage.output, costUsd: cost,
+        });
+      }
+    }
+    console.log(`  labelled ${known}, fame-only ${rows.length - known}, $${spent.toFixed(4)}`);
+    return;
+  }
+
   const { count: total } = await db.from('movie').select('*', { count: 'exact', head: true });
 
   const { count: todo } = await db
@@ -134,24 +219,16 @@ async function main() {
     const results = await Promise.all(chunks.map((c) => labelBatch(c, client)));
 
     for (let i = 0; i < chunks.length; i++) {
-      const { labels, known, cost } = results[i];
+      const { labels, known, cost, usage } = results[i];
       spent += cost;
       batches++;
-      const stamp = new Date().toISOString();
-      const byId = new Map(labels.map((l) => [l.id, l]));
-
       if (!dryRun) {
-        // Mark every attempted row so a rerun cannot loop on movies the model declines.
-        // Rows it declined keep null axes and score neutrally, which is the point.
-        const payload = chunks[i].map((r) => {
-          const l = byId.get(r.id);
-          return {
-            id: r.id, title: r.title, enriched_at: stamp,
-            pace: l?.pace ?? null, attention: l?.attention ?? null, fame: l?.fame ?? null,
-          };
+        await writeLabels(chunks[i], labels);
+        await logCatalogSpend({
+          purpose: 'enrich', model: MODEL,
+          inputTokens: usage.input, cachedInputTokens: usage.cached,
+          outputTokens: usage.output, costUsd: cost,
         });
-        const { error: uErr } = await db.from('movie').upsert(payload, { onConflict: 'id' });
-        if (uErr) throw new Error(`writing batch: ${uErr.message}`);
       }
 
       labelled += known;

@@ -7,6 +7,7 @@
  *   npx tsx scripts/fetch-series.ts --import=series.json # load that file, free, no network
  *   npx tsx scripts/fetch-series.ts                      # fetch straight into movie_series
  *   npx tsx scripts/fetch-series.ts --resolve            # re-run the resolution only
+ *   npx tsx scripts/fetch-series.ts --ids=a,b,c          # link exactly these, for the sync
  *
  * Costs NOTHING and spends no Movie of the Night quota — which is the quota that
  * matters. Wikidata is CC0, the catalog has 100% imdb_id coverage (15,535 of 15,535),
@@ -81,7 +82,28 @@ async function query(sparql: string, what: string): Promise<any[]> {
 }
 
 /** Every movie in the catalog, paginating past PostgREST's 1000-row cap. */
-async function allMovies(): Promise<{ id: string; imdb_id: string }[]> {
+/**
+ * The whole catalog, or just the movies named.
+ *
+ * ⚠ THE FULL PATH PAGES WITH `order('id')` AND THAT IS LOAD-BEARING. PostgREST caps a
+ * read at 1000 rows, and paging a query with no total order silently repeats and skips —
+ * measured on this catalog at 147 duplicates and 147 misses over 600 rows.
+ */
+async function allMovies(only?: string[]): Promise<{ id: string; imdb_id: string }[]> {
+  if (only?.length) {
+    const picked: { id: string; imdb_id: string }[] = [];
+    for (let i = 0; i < only.length; i += 200) {
+      const { data, error } = await db
+        .from('movie')
+        .select('id, imdb_id')
+        .in('id', only.slice(i, i + 200))
+        .not('imdb_id', 'is', null);
+      if (error) throw new Error(`fetching movies by id: ${error.message}`);
+      picked.push(...((data ?? []) as { id: string; imdb_id: string }[]));
+    }
+    return picked;
+  }
+
   const out: { id: string; imdb_id: string }[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db
@@ -97,8 +119,8 @@ async function allMovies(): Promise<{ id: string; imdb_id: string }[]> {
   return out;
 }
 
-async function fetchLinks(limit: number): Promise<Link[]> {
-  const movies = (await allMovies()).slice(0, limit);
+async function fetchLinks(limit: number, only?: string[]): Promise<Link[]> {
+  const movies = (await allMovies(only)).slice(0, limit);
 
   // One IMDb id can map to more than one catalog row, so the link is written for each.
   const byImdb = new Map<string, string[]>();
@@ -206,7 +228,18 @@ async function main() {
     return resolve();
   }
 
-  const links = await fetchLinks(Number(args.limit ?? Infinity));
+  // --ids links exactly the movies named — the nightly sync's arrivals. The resolution
+  // step afterwards is deliberately still catalog-wide: it re-decides every movie from
+  // the stored links in one SQL call, costs nothing, and a new member can change which
+  // entry an EXISTING series collapses to.
+  const ids = args.ids
+    ? String(args.ids).split(',').map((v) => v.trim()).filter(Boolean)
+    : undefined;
+  const links = await fetchLinks(Number(args.limit ?? Infinity), ids);
+  if (ids && links.length === 0) {
+    console.log(`  ${ids.length} ids given, none are in a Wikidata series`);
+    return resolve();
+  }
   const movies = new Set(links.map((l) => l.movie_id));
   const series = new Set(links.map((l) => l.series_qid));
   console.log(`  ${links.length} links · ${movies.size} movies in a series · ${series.size} distinct series`);

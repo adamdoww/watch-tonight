@@ -30,6 +30,7 @@ import 'dotenv/config';
 import Anthropic from '@anthropic-ai/sdk';
 import * as fs from 'fs';
 
+import { logCatalogSpend } from './lib/ai-usage';
 import { db } from './lib/db';
 
 const UA = 'WatchTonight/1.0 (https://watchtonightapp.com; support@watchtonightapp.com)';
@@ -214,21 +215,42 @@ async function main() {
     process.exit(1);
   }
 
-  // Only movies that can actually surface, and only the ones with nothing worth reading.
+  /*
+   * --ids narrows this to exactly the movies named — the nightly sync's arrivals.
+   *
+   * It drops the `fx_at is not null` requirement on purpose. That filter exists to keep
+   * the catalog-wide pass to movies that can actually surface; when a caller has named
+   * ids it has already made that decision, and the sync scores before it reaches here
+   * anyway. The two filters that DO still apply are the ones about the text itself:
+   * already has a synopsis, and the overview is long enough to be worth reading.
+   */
+  const only = arg('ids')?.split(',').map((v) => v.trim()).filter(Boolean);
   const rows: Row[] = [];
-  for (let from = 0; from < 4000; from += 1000) {
-    const { data, error } = await db
-      .from('movie')
-      .select('id,title,imdb_id,overview')
-      .not('fx_at', 'is', null)
-      // Movies that already have one are left alone. Not just to save the $0.0017: the
-      // existing text has been read and accepted, and regenerating would silently swap it
-      // for a different, unreviewed blurb. Re-do one deliberately by nulling its synopsis.
-      .is('synopsis', null)
-      .range(from, from + 999);
-    if (error) throw new Error(error.message);
-    if (!data?.length) break;
-    rows.push(...(data as Row[]));
+  if (only?.length) {
+    for (const batch of chunk(only, 200)) {
+      const { data, error } = await db
+        .from('movie')
+        .select('id,title,imdb_id,overview')
+        .in('id', batch)
+        .is('synopsis', null);
+      if (error) throw new Error(error.message);
+      rows.push(...((data ?? []) as Row[]));
+    }
+  } else {
+    for (let from = 0; from < 4000; from += 1000) {
+      const { data, error } = await db
+        .from('movie')
+        .select('id,title,imdb_id,overview')
+        .not('fx_at', 'is', null)
+        // Movies that already have one are left alone. Not just to save the $0.0017: the
+        // existing text has been read and accepted, and regenerating would silently swap
+        // it for a different, unreviewed blurb. Re-do one deliberately by nulling it.
+        .is('synopsis', null)
+        .range(from, from + 999);
+      if (error) throw new Error(error.message);
+      if (!data?.length) break;
+      rows.push(...(data as Row[]));
+    }
   }
   let need = rows.filter((r) => ((r.overview ?? '').length < THIN) && r.imdb_id);
   const limit = Number(arg('limit') ?? 0);
@@ -274,6 +296,12 @@ async function main() {
   console.log(`skipped ${skipped.length} — those keep the overview they already have`);
   for (const s of skipped.slice(0, 12)) console.log(`   ${s.title} — ${s.why}`);
   console.log(`\n${MODEL} · in ${inTok} out ${outTok} tok · $${cost.toFixed(4)}`);
+  // The money is gone whether or not the file is ever imported, so it is recorded here
+  // rather than on import — where it would be counted again on every re-import.
+  await logCatalogSpend({
+    purpose: 'synopses', model: MODEL,
+    inputTokens: inTok, outputTokens: outTok, costUsd: cost,
+  });
   console.log('\nNothing was written to the database. Read the file, then --import it.');
 }
 

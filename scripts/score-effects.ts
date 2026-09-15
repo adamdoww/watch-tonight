@@ -23,10 +23,24 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 
+import { logCatalogSpend } from './lib/ai-usage';
 import { AXIS_DESCRIPTIONS, EFFECTS_SYSTEM, EFFECT_AXES } from './lib/effects';
 import { TEARJERKER_VERDICTS } from './lib/tearjerker-verdicts';
 import { parseArgs } from './lib/config';
 import { db } from './lib/db';
+
+/**
+ * Every scoreBatch call adds to this, and the run records it ONCE when it finishes.
+ *
+ * One ai_usage row per batch would bury a nightly sync's handful of movies under dozens
+ * of rows, and the question that table answers is "what did this cost", not "how was it
+ * chunked". Accumulating here rather than in each caller means every code path that
+ * scores anything is covered without five separate call sites agreeing to remember.
+ */
+const RUN_SPEND = { input: 0, cached: 0, output: 0, cost: 0 };
+
+/** Set once main() has resolved --model, so the recorded row names what actually ran. */
+let RUN_MODEL = 'claude-sonnet-5';
 
 const RATES: Record<string, { input: number; output: number }> = {
   'claude-haiku-4-5': { input: 1, output: 5 },
@@ -70,6 +84,11 @@ async function scoreBatch(rows: Row[], client: Anthropic, model: string) {
       (u.cache_read_input_tokens ?? 0) * rate.input * 0.1 +
       (u.cache_creation_input_tokens ?? 0) * rate.input * 1.25 +
       u.output_tokens * rate.output) / 1e6;
+
+  RUN_SPEND.input += u.input_tokens;
+  RUN_SPEND.cached += u.cache_read_input_tokens ?? 0;
+  RUN_SPEND.output += u.output_tokens;
+  RUN_SPEND.cost += cost;
 
   const valid = new Set(rows.map((r) => r.id));
   return { scores: (res.parsed_output?.movies ?? []).filter((m: any) => valid.has(m.id)) as any[], cost };
@@ -133,6 +152,7 @@ async function evaluate(client: Anthropic, model: string, batchSize: number) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const model = String(args.model ?? process.env.EFFECTS_MODEL ?? 'claude-sonnet-5');
+  RUN_MODEL = model;
   const batchSize = Number(args['batch-size'] ?? 10);
   const maxBatches = args['max-batches'] ? Number(args['max-batches']) : Infinity;
   const concurrency = Number(args.concurrency ?? 8);
@@ -355,4 +375,22 @@ async function main() {
   console.log(`  scored ${scored}   cost $${spent.toFixed(4)}`);
 }
 
-main().catch((e) => { console.error(`\nscore-effects failed: ${e.message}\n`); process.exit(1); });
+/** Recorded on failure too: a run that died halfway still spent what it spent. */
+async function recordSpend() {
+  await logCatalogSpend({
+    purpose: 'effects',
+    model: RUN_MODEL,
+    inputTokens: RUN_SPEND.input,
+    cachedInputTokens: RUN_SPEND.cached,
+    outputTokens: RUN_SPEND.output,
+    costUsd: RUN_SPEND.cost,
+  });
+}
+
+main()
+  .then(recordSpend)
+  .catch(async (e) => {
+    await recordSpend();
+    console.error(`\nscore-effects failed: ${e.message}\n`);
+    process.exit(1);
+  });
