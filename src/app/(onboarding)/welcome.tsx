@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -13,6 +12,7 @@ import { brand } from '@/theme/colors';
 import { AppleMark } from '@/ui/AppleMark';
 import { GoogleMark } from '@/ui/GoogleMark';
 import { CouchMark } from '@/ui/CouchMark';
+import { PosterWall } from '@/ui/PosterWall';
 import { ProgressiveBlur } from '@/ui/ProgressiveBlur';
 
 /**
@@ -67,13 +67,7 @@ export default function Welcome() {
     <View style={styles.root}>
       <StatusBar style="light" />
 
-      <Image
-        source={require('@/assets/images/welcome-screen.jpg')}
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-        accessibilityIgnoresInvertColors
-        accessible={false}
-      />
+      <PosterWall />
 
       <ProgressiveBlur intensity={26} />
 

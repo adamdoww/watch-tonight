@@ -78,3 +78,13 @@ docs/
 
 # Catalog poster art — licensed from Movie of the Night, deployed but never committed.
 site/posters/
+
+# The welcome screen's poster wall. LICENSED ART — never commit it.
+#
+# Same rule, and the same reason, as site/posters/ above: this repo is public and the
+# posters are licensed from Movie of the Night for DISPLAY, not redistribution. Committing
+# them would publish the art itself.
+#
+# ⚠ A FRESH CLONE THEREFORE BUILDS WITH AN EMPTY WELCOME SCREEN. Run `npm run assets:welcome`
+# to fetch them back — it reads the URLs from the live catalog, so it needs .env.
+assets/images/welcome/
