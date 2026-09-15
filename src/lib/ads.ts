@@ -56,6 +56,27 @@ function configured(): boolean {
 export const adsSupported = configured();
 
 /**
+ * Every failure in this file used to be swallowed in silence, and on 2026-09-13 that cost
+ * an evening: the consent form would not open, no ad would serve, and there was nothing
+ * anywhere — no message, no log — to say which of four steps had failed or why.
+ *
+ * ⚠ THIS IS NOT DEBUG CRUFT AND SHOULD NOT BE REMOVED. Ad setup is four sequential calls
+ * into an SDK we do not control, every one of which is allowed to fail without stopping
+ * the app, so a silent catch here means a permanently undiagnosable bug. The rest of this
+ * codebase already holds the line that a failed write surfaces rather than vanishes; this
+ * file was the exception.
+ *
+ * `console.warn` rather than a toast on purpose: none of these failures is the user's
+ * problem, and every one of them is ours. Read it in Console.app with the device
+ * connected, filtered by PROCESS `WatchTonight` — filtering by text drowns in system
+ * noise. The `[ads]` prefix is there to be searched for.
+ */
+function adsLog(stage: string, e?: unknown): void {
+  const detail = e instanceof Error ? e.message : e ? String(e) : '';
+  console.warn(`[ads] ${stage}${detail ? `: ${detail}` : ''}`);
+}
+
+/**
  * The interstitial ad unit: test ads in development, Adam's real unit in a release build.
  *
  * ⚠ ONLY iOS HAS A REAL UNIT, and `Platform.select` is not decoration. An AdMob ad unit id
@@ -148,7 +169,14 @@ export async function adPrivacyOptionsRequired(): Promise<boolean> {
  * owns the ad — there is nothing for us to lay out, and the promise settles when it closes.
  */
 export async function showAdPrivacyOptions(): Promise<void> {
-  await AdsConsent.showPrivacyOptionsForm();
+  try {
+    await AdsConsent.showPrivacyOptionsForm();
+  } catch (e) {
+    // Re-thrown so the Profile row still shows its message, but logged first — the screen
+    // only ever says "could not open", which is true and useless.
+    adsLog('privacy options form failed', e);
+    throw e;
+  }
 }
 
 /**
@@ -178,12 +206,19 @@ function preload(): void {
   });
   // A failed preload is silent and not retried here: the next quiz falls back to loading
   // one inline, which is the behaviour this whole mechanism is an optimisation over.
-  ad.addAdEventListener(AdEventType.ERROR, () => {
+  ad.addAdEventListener(AdEventType.ERROR, (e) => {
+    // The commonest real-world value here is "no-fill", which is ordinary. Anything else
+    // — especially an invalid-request or app-not-linked error — is a configuration fault
+    // and the only place it is ever visible.
+    adsLog('preload error', e);
     parking = false;
   });
+  ad.addAdEventListener(AdEventType.LOADED, () => adsLog('preload loaded'));
   try {
     ad.load();
-  } catch {
+    adsLog(`preload requested unit=${UNIT_ID}`);
+  } catch (e) {
+    adsLog('preload threw', e);
     parking = false;
   }
 }
@@ -229,9 +264,17 @@ function start(): Promise<boolean> {
 async function run(): Promise<boolean> {
   try {
     await AdsConsent.requestInfoUpdate();
+    const info = await AdsConsent.getConsentInfo();
+    adsLog(
+      `consent status=${info.status} canRequestAds=${info.canRequestAds} ` +
+        `privacyOptions=${info.privacyOptionsRequirementStatus}`,
+    );
     await AdsConsent.loadAndShowConsentFormIfRequired();
-  } catch {
+  } catch (e) {
     // Fall through: the SDK still serves non-personalised ads where it is allowed to.
+    // But SAY SO — a failure here is why the privacy-options form later refuses to open,
+    // since that form can only present what this call loaded.
+    adsLog('consent failed', e);
   }
 
   /**
@@ -252,9 +295,11 @@ async function run(): Promise<boolean> {
    * still an ad; the only wrong move would be treating "no" as a reason not to continue.
    */
   try {
-    await requestTrackingPermissionsAsync();
-  } catch {
+    const { status } = await requestTrackingPermissionsAsync();
+    adsLog(`att status=${status}`);
+  } catch (e) {
     // Not available on this platform, or already answered. Either way, carry on.
+    adsLog('att failed', e);
   }
 
   try {
@@ -263,8 +308,10 @@ async function run(): Promise<boolean> {
     await mobileAds().setRequestConfiguration({ testDeviceIdentifiers: TEST_DEVICES });
     await mobileAds().initialize();
     started = true;
+    adsLog(`initialised, testDevices=${TEST_DEVICES.length}`);
     return true;
-  } catch {
+  } catch (e) {
+    adsLog('initialize failed', e);
     return false;
   }
 }

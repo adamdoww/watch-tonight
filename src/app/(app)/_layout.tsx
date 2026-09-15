@@ -20,6 +20,8 @@ import { TabBar } from '@/ui/TabBar';
 import { Toast, useToast } from '@/ui/Toast';
 
 export default function AppLayout() {
+  const { stage, setupComplete } = useAuth();
+
   /**
    * Consent and the tracking prompt, asked once, HERE — on arrival in the app rather than
    * during the quiz wait. They used to run inside the loading screen's four-second ad
@@ -33,10 +35,30 @@ export default function AppLayout() {
    *
    * Fire and forget on purpose — nothing on this screen waits for it, and a refusal is an
    * ordinary outcome that means non-personalised ads rather than no app.
+   *
+   * ⚠ THE GUARD IS NOT OPTIONAL, AND AN EMPTY DEPENDENCY ARRAY HERE IS A BUG. Seen on the
+   * device 2026-09-15: Apple's tracking prompt appeared **over the welcome screen**, to a
+   * signed-out stranger who had not yet chosen to sign in.
+   *
+   * The cause is the root layout's own rule — the gate draws a cover OVER the navigator
+   * rather than unmounting it, because unmounting `<Stack>` tears down the whole tree
+   * including AuthProvider. So on a cold start this layout MOUNTS before the redirect to
+   * /welcome lands, and a mount-only effect fires regardless of who is looking at it.
+   *
+   * Asking permission to track before someone has signed in is bad manners, is the wrong
+   * moment to spend a one-shot prompt iOS never shows twice, and invites an App Review
+   * question about why a signed-out app wants the IDFA.
+   *
+   * Gating on `setupComplete` rather than merely `signed-in` is deliberate: an account
+   * exists from the `create` screen onward, so signed-in alone would still fire mid
+   * onboarding. This waits until country and services are chosen, which is exactly the
+   * moment the user first reaches the app for real. `primeAds` short-circuits on `started`,
+   * so re-running as the state settles is free.
    */
   useEffect(() => {
+    if (stage !== 'signed-in' || !setupComplete) return;
     void primeAds();
-  }, []);
+  }, [stage, setupComplete]);
 
   return (
     // A plain wrapper so the confirmation can sit beside the navigator rather than inside
