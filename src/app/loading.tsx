@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { showLoadingAd } from '@/lib/ads';
 import { useAuth } from '@/lib/auth';
+import { humanError } from '@/lib/errors';
 import { setPendingSet, takePendingAnswers } from '@/lib/pending-quiz';
 import { startQuiz } from '@/lib/quiz';
 import { brand, ground } from '@/theme/colors';
@@ -76,7 +77,7 @@ export default function LoadingScreen() {
         setPicksReady(true);
       } catch (e) {
         if (!live) return;
-        setError(e instanceof Error ? e.message : 'Could not build your picks.');
+        setError(humanError(e, 'Could not build your picks.'));
       }
     })();
 

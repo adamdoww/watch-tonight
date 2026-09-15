@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { updatePassword } from '@/lib/account';
+import { humanError } from '@/lib/errors';
 import { FormStep } from '@/ui/FormStep';
 import { PasswordField } from '@/ui/TextField';
 
@@ -42,7 +43,7 @@ export default function ChangePassword() {
       // out is the confirmation, and a screen that only says "done" is a screen to dismiss.
       router.replace('/profile');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change your password. Try again.');
+      setError(humanError(e, 'Could not change your password. Try again.'));
       setBusy(false);
     }
   }

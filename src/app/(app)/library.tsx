@@ -26,6 +26,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/lib/auth';
+import { humanError } from '@/lib/errors';
 import {
   libraryMovies,
   markWatched,
@@ -147,7 +148,7 @@ export default function Library() {
            */
           if (everLoaded.current) return;
           setMovies([]);
-          setError(e instanceof Error ? e.message : 'Could not load your library.');
+          setError(humanError(e, 'Could not load your library.'));
         });
       return () => {
         active = false;

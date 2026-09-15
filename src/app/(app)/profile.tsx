@@ -9,6 +9,7 @@ import { changeCountry, deleteAccount } from '@/lib/account';
 import { adPrivacyOptionsRequired, showAdPrivacyOptions } from '@/lib/ads';
 import { useAuth } from '@/lib/auth';
 import { countryName } from '@/lib/countries';
+import { humanError } from '@/lib/errors';
 import {
   addService,
   currentServices,
@@ -184,7 +185,7 @@ export default function Profile() {
             } not available there, so ${dropped.length === 1 ? 'it has' : 'they have'} been removed.`,
       );
     } catch (e) {
-      announce(e instanceof Error ? e.message : 'Could not change your country. Try again.');
+      announce(humanError(e, 'Could not change your country. Try again.'));
     }
   }
 
@@ -520,7 +521,7 @@ function ServicesSheet({
         setChosen(new Set(mine));
       })
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : 'Could not load streaming services.'),
+        setError(humanError(e, 'Could not load streaming services.')),
       );
   }, [visible, userId, countryCode]);
 
@@ -537,7 +538,7 @@ function ServicesSheet({
       else await addService(userId, id);
     } catch (e) {
       setChosen(chosen);
-      setError(e instanceof Error ? e.message : 'Could not save that. Try again.');
+      setError(humanError(e, 'Could not save that. Try again.'));
     }
   }
 
@@ -628,7 +629,7 @@ function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onClose: (
     try {
       await deleteAccount();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete your account. Try again.');
+      setError(humanError(e, 'Could not delete your account. Try again.'));
       setBusy(false);
     }
   }

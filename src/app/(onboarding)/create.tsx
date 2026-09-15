@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { useAuth } from '@/lib/auth';
+import { humanError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 import { FormStep } from '@/ui/FormStep';
 import { PasswordField } from '@/ui/TextField';
@@ -44,7 +45,7 @@ export default function CreatePassword() {
       await refresh();
       router.replace('/country');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create that account. Try again.');
+      setError(humanError(e, 'Could not create that account. Try again.'));
     } finally {
       setBusy(false);
     }

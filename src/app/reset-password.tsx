@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 
 import { updatePassword } from '@/lib/account';
+import { humanError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 import { FormStep } from '@/ui/FormStep';
 import { PasswordField } from '@/ui/TextField';
@@ -104,7 +105,7 @@ export default function ResetPassword() {
       // password they just chose would be the app forgetting what just happened.
       router.replace('/');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not set your password. Try again.');
+      setError(humanError(e, 'Could not set your password. Try again.'));
       setBusy(false);
     }
   }

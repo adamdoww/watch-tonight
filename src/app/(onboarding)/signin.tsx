@@ -2,6 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { sendPasswordReset } from '@/lib/account';
+import { humanError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 import { FormStep } from '@/ui/FormStep';
 import { PasswordField } from '@/ui/TextField';
@@ -35,7 +36,7 @@ export default function SignIn() {
       await sendPasswordReset(String(email));
       setSent(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not send that email. Try again.');
+      setError(humanError(e, 'Could not send that email. Try again.'));
     }
   }
 

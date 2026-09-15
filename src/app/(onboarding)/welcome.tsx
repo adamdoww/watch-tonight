@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppleSignInCancelled, isAppleAvailable, signInWithApple } from '@/lib/apple';
+import { humanError } from '@/lib/errors';
 import { isGoogleEnabled, signInWithGoogle } from '@/lib/google';
 import { brand } from '@/theme/colors';
 import { AppleMark } from '@/ui/AppleMark';
@@ -46,7 +47,7 @@ export default function Welcome() {
     try {
       await signInWithGoogle();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Google sign-in failed. Try again.');
+      setNotice(humanError(e, 'Google sign-in failed. Try again.'));
     }
   }
 
@@ -58,7 +59,7 @@ export default function Welcome() {
       // Backing out of Apple's sheet is an answer, not a failure. Saying anything here
       // would be the app arguing with someone who just changed their mind.
       if (e instanceof AppleSignInCancelled) return;
-      setNotice(e instanceof Error ? e.message : 'Apple sign-in failed. Try again.');
+      setNotice(humanError(e, 'Apple sign-in failed. Try again.'));
     }
   }
 

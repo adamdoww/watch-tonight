@@ -27,6 +27,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/lib/auth';
+import { humanError } from '@/lib/errors';
 import { markWatched } from '@/lib/library';
 import { takePendingSet } from '@/lib/pending-quiz';
 import { refreshPicks } from '@/lib/quiz';
@@ -589,7 +590,7 @@ export default function Picks() {
       // The toast, NOT setError: `error` is only rendered while status !== 'ready', so on
       // a live screen it wrote to a variable nothing reads — a failed shuffle looked
       // exactly like a button that does nothing.
-      announce(e instanceof Error ? e.message : 'Could not shuffle.');
+      announce(humanError(e, 'Could not shuffle.'));
     } finally {
       setShuffling(false);
     }
@@ -616,7 +617,7 @@ export default function Picks() {
       setCommitted(pick.id);
       router.push({ pathname: '/watching', params: { id: pick.id } });
     } catch (e) {
-      announce(e instanceof Error ? e.message : 'Could not save that. Try again.', pick.poster_url);
+      announce(humanError(e, 'Could not save that. Try again.'), pick.poster_url);
     } finally {
       setCommitting(false);
     }
@@ -651,7 +652,7 @@ export default function Picks() {
       position.value = 0;
       setStatus('ready');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not find three more.');
+      setError(humanError(e, 'Could not find three more.'));
       setStatus('error');
     }
   }
@@ -701,7 +702,7 @@ export default function Picks() {
       if (Object.keys(next).length >= picks.length) await nextThree();
       else setDismissed(next);
     } catch (e) {
-      announce(e instanceof Error ? e.message : 'Could not save that. Try again.', pick.poster_url);
+      announce(humanError(e, 'Could not save that. Try again.'), pick.poster_url);
     } finally {
       setActing(false);
     }

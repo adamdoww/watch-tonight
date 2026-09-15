@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { useAuth } from '@/lib/auth';
 import { countryName } from '@/lib/countries';
+import { humanError } from '@/lib/errors';
 import { createProfile, supportedCountries } from '@/lib/onboarding';
 import { useSetup } from '@/lib/setup';
 import { CountryPicker } from '@/ui/CountryPicker';
@@ -37,7 +38,7 @@ export default function CountryScreen() {
         if (list.length === 1) setSelected(list[0]);
       })
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : 'Could not load countries.'),
+        setError(humanError(e, 'Could not load countries.')),
       );
   }, []);
 
@@ -62,7 +63,7 @@ export default function CountryScreen() {
       // that is exactly what happened when the birthdate screen stopped sitting here.
       router.push('/services');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save your country. Try again.');
+      setError(humanError(e, 'Could not save your country. Try again.'));
     } finally {
       setBusy(false);
     }

@@ -25,6 +25,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/lib/auth';
+import { humanError } from '@/lib/errors';
 import {
   catalogPage,
   markWatched,
@@ -102,7 +103,7 @@ export default function SeenScreen() {
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : 'Could not load movies.');
+        setError(humanError(e, 'Could not load movies.'));
         setLoading(false);
       });
     return () => {
@@ -120,7 +121,7 @@ export default function SeenScreen() {
       if (next.length < BATCH) setExhausted(true);
       setBrowse((prev) => [...prev, ...next]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load more movies.');
+      setError(humanError(e, 'Could not load more movies.'));
     } finally {
       fetching.current = false;
       setLoadingMore(false);
@@ -142,7 +143,7 @@ export default function SeenScreen() {
           if (!cancelled) setResults(rows);
         })
         .catch((e: unknown) => {
-          if (!cancelled) setError(e instanceof Error ? e.message : 'Search failed.');
+          if (!cancelled) setError(humanError(e, 'Search failed.'));
         });
     }, SEARCH_DEBOUNCE_MS);
     return () => {
@@ -173,7 +174,7 @@ export default function SeenScreen() {
       else await removeFromLibrary(userId, movie.id);
     } catch (e) {
       setChosen(chosen); // put the tile back the way it was
-      setError(e instanceof Error ? e.message : 'Could not save. Try again.');
+      setError(humanError(e, 'Could not save. Try again.'));
     }
   }
 

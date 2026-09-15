@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { AppleSignInCancelled, signInWithApple } from '@/lib/apple';
+import { humanError } from '@/lib/errors';
 import { signInWithGoogle } from '@/lib/google';
 import { lookupAuthMethod } from '@/lib/onboarding';
 import { FormStep } from '@/ui/FormStep';
@@ -43,7 +44,7 @@ export default function EmailScreen() {
         method === 'password' ? { pathname: '/signin', params } : { pathname: '/name', params },
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not check that email. Try again.');
+      setError(humanError(e, 'Could not check that email. Try again.'));
     } finally {
       setChecking(false);
     }
@@ -57,7 +58,7 @@ export default function EmailScreen() {
     } catch (e) {
       if (e instanceof AppleSignInCancelled) return;
       const label = social === 'apple' ? 'Apple' : 'Google';
-      setError(e instanceof Error ? e.message : `${label} sign-in failed. Try again.`);
+      setError(humanError(e, `${label} sign-in failed. Try again.`));
     }
   }
 

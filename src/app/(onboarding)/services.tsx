@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 
 import { useAuth } from '@/lib/auth';
+import { humanError } from '@/lib/errors';
 import {
   addService,
   currentServices,
@@ -35,7 +36,7 @@ export default function ServicesScreen() {
         setChosen(new Set(mine));
       })
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : 'Could not load streaming services.'),
+        setError(humanError(e, 'Could not load streaming services.')),
       );
   }, [session, profile]);
 
@@ -53,7 +54,7 @@ export default function ServicesScreen() {
       else await addService(session.user.id, id);
     } catch (e) {
       setChosen(chosen); // put the tile back the way it was
-      setError(e instanceof Error ? e.message : 'Could not save. Try again.');
+      setError(humanError(e, 'Could not save. Try again.'));
     }
   }
 
