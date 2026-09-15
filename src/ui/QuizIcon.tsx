@@ -46,6 +46,9 @@ const EMOJI: Record<string, string> = {
   sad: '\u{1F62D}',
   gory: '\u{1FA78}',
   long: '\u{23F3}',
+  // A videocassette rather than a clock face: the hourglass above already means "long",
+  // and two time-shaped glyphs side by side in the same question read as the same answer.
+  old: '\u{1F4FC}',
   animated: '\u{1F984}',
   musical: '\u{1F3A4}',
   anything: '\u{1F937}',

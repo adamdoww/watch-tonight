@@ -85,6 +85,11 @@ export const MAIN_QUIZ: QuizQuestion[] = [
       { id: 'sad', label: 'Nothing sad' },
       { id: 'gory', label: 'Nothing gory' },
       { id: 'long', label: 'Nothing long' },
+      // "Old" means before 1990 — Adam's call 2026-09-15, chosen against the catalog rather
+      // than by instinct: it penalises 614 of 2,908 movies (21%), leaves the 90s canon
+      // intact, and buries the Godfathers, Star Wars and Back to the Future. The threshold
+      // itself lives in `OLD` in scoring.ts, not here.
+      { id: 'old', label: 'Nothing old' },
       { id: 'animated', label: 'Nothing animated' },
       { id: 'musical', label: 'No musicals' },
       { id: 'anything', label: "I'm up for anything" },

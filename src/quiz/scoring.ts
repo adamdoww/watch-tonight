@@ -22,7 +22,14 @@ export type Signals = {
   attention?: { target: number; below: number; above: number; weight: number };
   fame?: { linear: number; centre: number; floorAt: number; floorWeight: number };
   long?: { threshold: number; penalty: number; slope: number };
+  /** "Nothing old". Same shape as `long`, and for the same reason — see `OLD`. */
+  old?: { threshold: number; penalty: number; slope: number };
   runtimeTarget?: number;
+  /**
+   * ⚠ DEAD. Left from the `era` question that was cut in Phase 4. Nothing emits it, and the
+   * SQL term that reads it caps at -3, which is why "Nothing old" does NOT reuse it: a -3
+   * penalty cannot argue with an effect term worth +25. Mentioned rather than deleted.
+   */
   minYear?: number;
   seed: string;
 };
@@ -79,6 +86,7 @@ const AVOID_GENRES: Record<string, Record<string, number>> = {
   animated: { animation: -6 },
   musical: { music: -6 },
   long: {},
+  old: {},
   anything: {},
 };
 
@@ -88,6 +96,23 @@ const AVOID_GENRES: Record<string, Record<string, number>> = {
  * |runtime − target| ÷ 30 term was a rounding error against the other scores.
  */
 const LONG = { threshold: 150, penalty: 8, slope: 15 };
+
+/**
+ * "Nothing old" means before 1990. Adam's call 2026-09-15, picked against the real catalog:
+ * 614 of 2,908 movies (21%), which buries the Godfathers, Star Wars, Alien and Back to the
+ * Future while leaving Shawshank, Pulp Fiction and Forrest Gump alone.
+ *
+ * ⚠ IT IS A PENALTY, NOT A FILTER — architecture rule 1. A pre-1990 movie can still surface
+ * if nothing else fits, which is the correct outcome: the alternative is five hard no's
+ * intersecting to an empty set.
+ *
+ * Shaped like `LONG` and weighted like it on purpose. The old `minYear` term capped at -3,
+ * and this project has already learned once that a small penalty is indistinguishable from
+ * no penalty — question 4 was nearly a no-op until 2026-09-06 because -6 could not argue
+ * with an effect term of +25. `slope: 10` means a 1950s movie is buried about four points
+ * deeper than a 1989 one, so "old" degrades rather than falling off a cliff.
+ */
+const OLD = { threshold: 1990, penalty: 8, slope: 10 };
 
 /** [target, span below, span above]. Distance from the target, clamped to ±weight. */
 const PACE: Record<string, [number, number, number]> = {
@@ -155,6 +180,7 @@ export function toSignals(answers: QuizAnswers, seed: string): Signals {
     }
     if (penalties.length) signals.effectPenalty = penalties;
     if (avoid.includes('long')) signals.long = LONG;
+    if (avoid.includes('old')) signals.old = OLD;
   }
 
   return signals;
