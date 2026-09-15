@@ -45,14 +45,14 @@ export default function ResetPassword() {
     let active = true;
 
     async function establish() {
-      // Web's `detectSessionInUrl` has already turned the fragment into a session, and a
-      // second pass over a consumed URL would find nothing. Asking first also covers the
-      // ordinary case of someone who is simply still signed in.
-      const { data } = await supabase.auth.getSession();
-      if (data.session) {
-        if (active) setStage('ready');
-        return;
-      }
+      // ⚠ THE EMAILED TOKEN IS READ BEFORE ANY EXISTING SESSION, AND THAT ORDER IS THE
+      // WHOLE POINT. This used to ask `getSession()` first and treat whatever it found as
+      // proof the link had been read. On web that happens to be true —
+      // `detectSessionInUrl` has already turned the fragment into a recovery session. On
+      // NATIVE nothing consumes it and the app is normally signed in, so a reset link for
+      // account B opened on a phone signed in as A set A's password and never looked at
+      // the link at all. Found on a real device 2026-09-15, after it quietly put a
+      // password on an account that had only ever used Google.
       if (!url) return; // Native: the hook has not delivered it yet. Stay on 'reading'.
 
       // Same shape as the Google redirect in `lib/google.ts` — tokens ride in the
@@ -61,26 +61,43 @@ export default function ResetPassword() {
       const accessToken = params.get('access_token');
       const refreshToken = params.get('refresh_token');
 
-      if (!accessToken || !refreshToken) {
+      if (accessToken && refreshToken) {
+        // Replaces whoever was signed in. That is deliberate: the person holding this
+        // link is the one proving who they are, not the session already on the device.
+        const { error: sessionError } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
         if (!active) return;
-        // An expired or already-used link says so here rather than arriving as a blank
-        // failure. Supabase puts the reason in the fragment too.
-        setError(params.get('error_description'));
+        if (sessionError) {
+          setError(sessionError.message);
+          setStage('invalid');
+          return;
+        }
+        setStage('ready');
+        return;
+      }
+
+      // An expired or already-used link says so here rather than arriving as a blank
+      // failure. Supabase puts the reason in the fragment too.
+      const errorDescription = params.get('error_description');
+      if (errorDescription) {
+        if (!active) return;
+        setError(errorDescription);
         setStage('invalid');
         return;
       }
 
-      const { error: sessionError } = await supabase.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-      });
+      // Only now is an existing session trusted — the URL has been shown to carry no
+      // token and no error of its own, which is exactly the web case where
+      // `detectSessionInUrl` consumed the fragment before this screen mounted.
+      const { data } = await supabase.auth.getSession();
       if (!active) return;
-      if (sessionError) {
-        setError(sessionError.message);
-        setStage('invalid');
+      if (data.session) {
+        setStage('ready');
         return;
       }
-      setStage('ready');
+      setStage('invalid');
     }
 
     void establish();

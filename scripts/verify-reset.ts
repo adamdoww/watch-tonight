@@ -41,6 +41,18 @@ const EMAIL = `reset-${Date.now()}@watchtonight.local`;
 const OLD_PASSWORD = `wt-old-${Math.random().toString(36).slice(2)}`;
 const NEW_PASSWORD = `wt-new-${Math.random().toString(36).slice(2)}`;
 
+/**
+ * A SECOND account, signed in on the same client before the recovery link is read.
+ *
+ * This exists because of a real bug found on a device on 2026-09-15: the screen asked
+ * `getSession()` first and treated any session it found as proof the link had been read,
+ * so a reset link opened on a phone that was already signed in set the WRONG account's
+ * password — silently, and with the screen reporting success.
+ */
+const BYSTANDER = `bystander-${Date.now()}@watchtonight.local`;
+const BYSTANDER_PASSWORD = `wt-by-${Math.random().toString(36).slice(2)}`;
+const RESET_AGAIN = `wt-again-${Math.random().toString(36).slice(2)}`;
+
 let failures = 0;
 function check(label: string, ok: boolean, detail = '') {
   console.log(`${ok ? '  ok  ' : '  FAIL'}  ${label}${detail ? `  — ${detail}` : ''}`);
@@ -53,8 +65,8 @@ const asUser = () =>
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-async function signsIn(password: string): Promise<boolean> {
-  const { error } = await asUser().auth.signInWithPassword({ email: EMAIL, password });
+async function signsIn(password: string, email = EMAIL): Promise<boolean> {
+  const { error } = await asUser().auth.signInWithPassword({ email, password });
   return !error;
 }
 
@@ -66,7 +78,17 @@ async function main() {
   });
   if (createError || !created.user) throw new Error(`creating user: ${createError?.message}`);
   const userId = created.user.id;
-  console.log(`\nthrowaway account : ${EMAIL}\n`);
+
+  const { data: other, error: otherError } = await db.auth.admin.createUser({
+    email: BYSTANDER,
+    password: BYSTANDER_PASSWORD,
+    email_confirm: true,
+  });
+  if (otherError || !other.user) throw new Error(`creating bystander: ${otherError?.message}`);
+  const bystanderId = other.user.id;
+
+  console.log(`\nthrowaway account : ${EMAIL}`);
+  console.log(`bystander account : ${BYSTANDER}\n`);
 
   try {
     check('the old password signs in to begin with', await signsIn(OLD_PASSWORD));
@@ -126,9 +148,55 @@ async function main() {
       !replayParams.get('access_token'),
       replayParams.get('error_description') ?? 'no error given',
     );
+    // ---- 7. A SESSION ALREADY ON THE DEVICE MUST NOT ABSORB THE RESET --------------
+    // The regression guard for the 09-15 device bug. A client signed in as the bystander
+    // reads a recovery link belonging to someone else; the link must win, and the
+    // bystander must come out untouched.
+    //
+    // ⚠ WHAT THIS DOES AND DOES NOT COVER. It asserts the contract at the API level —
+    // that a recovery token replaces a live session and that `updateUser` then lands on
+    // the account the link was for. It cannot see the ORDER the screen does its checks
+    // in, which is what actually broke; that is guarded by the comment in
+    // `reset-password.tsx`. If this ever fails, the fix is not this file.
+    const occupied = asUser();
+    const { error: bystanderError } = await occupied.auth.signInWithPassword({
+      email: BYSTANDER,
+      password: BYSTANDER_PASSWORD,
+    });
+    check('a bystander is signed in on the client', !bystanderError, bystanderError?.message ?? '');
+
+    const { data: link2, error: link2Error } = await db.auth.admin.generateLink({
+      type: 'recovery',
+      email: EMAIL,
+      options: { redirectTo: REDIRECT },
+    });
+    if (link2Error || !link2) throw new Error(`generateLink (second): ${link2Error?.message}`);
+    const followed2 = await fetch(link2.properties.action_link, { redirect: 'manual' });
+    const frag2 = new URLSearchParams((followed2.headers.get('location') ?? '').split('#')[1] ?? '');
+
+    await occupied.auth.setSession({
+      access_token: frag2.get('access_token') ?? '',
+      refresh_token: frag2.get('refresh_token') ?? '',
+    });
+    const { data: who } = await occupied.auth.getUser();
+    check(
+      'the recovery token takes over the live session',
+      who?.user?.id === userId,
+      who?.user?.email ?? 'nobody',
+    );
+
+    const { error: reError } = await occupied.auth.updateUser({ password: RESET_AGAIN });
+    check('updateUser writes to the link owner', !reError, reError?.message ?? '');
+    check('the link owner has the new password', await signsIn(RESET_AGAIN));
+    check(
+      'THE BYSTANDER IS UNTOUCHED',
+      await signsIn(BYSTANDER_PASSWORD, BYSTANDER),
+      'its password still works',
+    );
   } finally {
+    await db.auth.admin.deleteUser(bystanderId).catch(() => {});
     await db.auth.admin.deleteUser(userId).catch(() => {});
-    console.log('\n  cleaned up the throwaway account');
+    console.log('\n  cleaned up both throwaway accounts');
   }
 
   console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);
