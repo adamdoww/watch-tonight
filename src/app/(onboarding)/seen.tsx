@@ -173,7 +173,7 @@ export default function SeenScreen() {
       else await removeFromLibrary(userId, movie.id);
     } catch (e) {
       setChosen(chosen); // put the tile back the way it was
-      setError(e instanceof Error ? e.message : 'Could not save that. Try again.');
+      setError(e instanceof Error ? e.message : 'Could not save. Try again.');
     }
   }
 

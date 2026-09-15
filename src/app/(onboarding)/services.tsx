@@ -1,6 +1,5 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
 
 import { useAuth } from '@/lib/auth';
 import {
@@ -54,7 +53,7 @@ export default function ServicesScreen() {
       else await addService(session.user.id, id);
     } catch (e) {
       setChosen(chosen); // put the tile back the way it was
-      setError(e instanceof Error ? e.message : 'Could not save that. Try again.');
+      setError(e instanceof Error ? e.message : 'Could not save. Try again.');
     }
   }
 
@@ -92,22 +91,7 @@ export default function ServicesScreen() {
         else router.push('/seen');
       }}
     >
-      {/*
-        Above the grid, not in FormStep's `helper` slot, which renders BELOW children —
-        fine for country's single field, wrong here. "Including accounts you share" is
-        the thing that changes what someone taps, so it has to be read before they tap,
-        not found underneath after they have finished.
-      */}
-      <Text style={styles.helper}>
-        Pick everything you can watch on, including accounts you share.
-      </Text>
       <ServiceGrid services={services} chosen={chosen} onToggle={(id) => void toggle(id)} />
     </FormStep>
   );
 }
-
-// Matches FormStep's own `helper` treatment, so the two onboarding screens that carry a
-// subtitle look identical even though this one draws its own.
-const styles = StyleSheet.create({
-  helper: { color: '#fff', fontSize: 13.5, marginTop: -4, marginBottom: 4 },
-});

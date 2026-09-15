@@ -546,7 +546,7 @@ function ServicesSheet({
       <View style={[styles.sheetRoot, { paddingTop: topPad(insets.top) }]}>
         <View style={styles.sheetHeader}>
           <Text accessibilityRole="header" style={styles.sheetTitle}>
-            Which of these do you pay for?
+            Streaming services
           </Text>
           <Pressable
             onPress={onClose}

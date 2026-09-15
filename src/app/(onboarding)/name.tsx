@@ -25,7 +25,6 @@ export default function NameScreen() {
       title="Create account"
       backTo="/email"
       question="What should we call you?"
-      helper="This is the name we'll greet you with."
       nextDisabled={!valid}
       onNext={onNext}
     >

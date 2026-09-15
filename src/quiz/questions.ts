@@ -61,7 +61,7 @@ export const MAIN_QUIZ: QuizQuestion[] = [
   },
   {
     id: 'pace',
-    prompt: 'What pace do you want?',
+    prompt: 'What pace would you like?',
     options: [
       { id: 'slow', label: 'Let it take its time' },
       { id: 'steady', label: 'Keep it moving' },
