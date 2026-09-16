@@ -1,3 +1,4 @@
+import * as Linking from 'expo-linking';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
@@ -6,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { rememberRecoveryLink } from '@/lib/recovery-link';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -98,6 +100,25 @@ function Gate() {
 }
 
 export default function RootLayout() {
+  /*
+   * ⚠ REGISTERED HERE, NOT ON THE RESET SCREEN, AND THAT IS THE WHOLE POINT.
+   *
+   * A deep link arriving while the app is already running is a one-off `url` event. Expo
+   * Router consumes it to navigate to /reset-password, so a listener attached by that
+   * screen subscribes AFTER the event has already fired and never hears it —
+   * `getInitialURL()` does not cover it either, because that is only the cold start.
+   * The screen then waited on a link that was never coming.
+   *
+   * This layout mounts before any screen, so it catches both cases. It assumes nothing
+   * about who is signed in, so unlike the ads prompt in `(app)/_layout.tsx` it needs no
+   * auth guard.
+   */
+  useEffect(() => {
+    void Linking.getInitialURL().then(rememberRecoveryLink).catch(() => {});
+    const sub = Linking.addEventListener('url', (event) => rememberRecoveryLink(event.url));
+    return () => sub.remove();
+  }, []);
+
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
