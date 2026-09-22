@@ -103,7 +103,27 @@ async function main() {
       .single();
     if (uErr || !usageRow) throw new Error(`ai_usage: ${uErr?.message}`);
 
-    console.log('  set up  profile, 2 services, 1 watched, 1 suppression, 1 quiz, 1 ai_usage\n');
+    /*
+     * The SECOND row that must outlive the account, and it is tied to it through two
+     * separate references. Adam, 2026-09-22: "i do NOT want feedback to delete with the
+     * account." Both must null rather than cascade — and the answers, which are the whole
+     * analytical value, have to survive the quiz session going with the profile.
+     */
+    const { data: feedbackRow, error: fErr } = await db
+      .from('pick_feedback')
+      .insert({
+        user_id: userId,
+        quiz_session_id: quizRow.id,
+        movie_id: watchedMovie.id,
+        verdict: 'bad',
+      })
+      .select('id')
+      .single();
+    if (fErr || !feedbackRow) throw new Error(`pick_feedback: ${fErr?.message}`);
+
+    console.log(
+      '  set up  profile, 2 services, 1 watched, 1 suppression, 1 quiz, 1 ai_usage, 1 verdict\n',
+    );
 
     // ---- Delete through the FUNCTION, as a real signed-in user -----------------------
     const as = createClient(serverEnv.supabaseUrl, PUBLISHABLE, {
@@ -150,6 +170,36 @@ async function main() {
     check('ai_usage.user_id nulled', usage?.user_id === null, String(usage?.user_id));
     check('ai_usage.quiz_session_id nulled', usage?.quiz_session_id === null);
     check('ai_usage cost intact', usage?.cost_usd !== undefined && usage?.cost_usd !== null);
+
+    const { data: verdict, error: vErr } = await db
+      .from('pick_feedback')
+      .select('user_id, quiz_session_id, verdict, answers')
+      .eq('id', feedbackRow.id)
+      .maybeSingle();
+    if (vErr) throw new Error(`re-reading pick_feedback: ${vErr.message}`);
+
+    check('pick_feedback row survived', !!verdict);
+    check('pick_feedback.user_id nulled', verdict?.user_id === null, String(verdict?.user_id));
+    check('pick_feedback.quiz_session_id nulled', verdict?.quiz_session_id === null);
+    check('the verdict itself is intact', verdict?.verdict === 'bad', String(verdict?.verdict));
+    // The point of denormalising them: the session they came from no longer exists.
+    check(
+      'the answers survived the quiz session',
+      (verdict?.answers as { want?: string } | null)?.want === 'cry',
+      JSON.stringify(verdict?.answers),
+    );
+
+    /*
+     * ⚠ AND NOW REMOVE IT, WHICH NO OTHER SURVIVING ROW HERE NEEDS.
+     *
+     * The survival just asserted is exactly what makes this row dangerous: nothing else
+     * will ever delete it, and `npm run feedback` counts it as a real person calling a real
+     * suggestion bad. One run of this script put a fake complaint about Inglourious
+     * Basterds into the analysis. `ai_usage` is left alone because a cost row of $0 for
+     * model 'verify-delete' distorts nothing; a verdict distorts the only dataset the
+     * feature exists to build.
+     */
+    await db.from('pick_feedback').delete().eq('id', feedbackRow.id);
 
     // ---- The dead token must no longer work -----------------------------------------
     const { error: afterError } = await as.functions.invoke('delete-account', { body: {} });

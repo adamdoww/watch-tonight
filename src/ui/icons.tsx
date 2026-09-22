@@ -1,4 +1,4 @@
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 
 /**
  * Tab icons, drawn — see the no-emoji rule in CLAUDE.md. Each is a 24-unit box so they
@@ -102,6 +102,29 @@ export function ChevronRightIcon({ size = 24, color = '#fff' }: { size?: number;
         strokeLinejoin="round"
         fill="none"
       />
+    </Svg>
+  );
+}
+
+/** Opens a closed row. Paired with MinusIcon, which closes it again. */
+export function PlusIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d="M12 5v14M5 12h14"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        fill="none"
+      />
+    </Svg>
+  );
+}
+
+export function MinusIcon({ size = 24, color = '#fff' }: { size?: number; color?: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M5 12h14" stroke={color} strokeWidth={2.2} strokeLinecap="round" fill="none" />
     </Svg>
   );
 }
@@ -427,4 +450,58 @@ export function ArrowUpRightIcon({ size = 24, color = '#fff' }: { size?: number;
       />
     </Svg>
   );
+}
+
+/**
+ * "Good suggestion" and "bad suggestion" — Adam, 2026-09-22.
+ *
+ * ⚠ DRAWN, NOT 👍 👎. Architecture rule 5 permits emoji in exactly three quiz questions and
+ * nowhere else, and these sit on the picks screen. They are also the one place the rule's
+ * own reasoning cuts the other way: a thumb is a gesture, not an object, so it survives at
+ * 26pt where the drawn compass and supervillain went to mud. Checked by rendering at 600px
+ * before it was written, because a 27pt icon cannot be judged from a screenshot.
+ *
+ * STROKE 1.8, NOT THE FILE'S USUAL 2.2. They sit in the same row as CheckCircleIcon and
+ * BanCircleIcon, which are 1.8 because they belong to the circle family — matching the
+ * neighbours they are read beside matters more here than matching the file.
+ *
+ * The cuff is a separate rounded rect with a real gap to the hand, which is what keeps the
+ * FILLED state legible: solid, the two shapes stay distinct instead of merging into a blob.
+ *
+ * The down is the up mirrored vertically rather than a second path, so the two can never
+ * drift apart — and a thumbs-down IS the same hand upside down.
+ */
+const THUMB_CUFF = { x: 2.9, y: 10.6, width: 4.3, height: 9, rx: 1.2 } as const;
+const THUMB_HAND =
+  'M9.6 19.6 A1.2 1.2 0 0 1 8.4 18.4 V11.2 L11.8 5 A2.1 2.1 0 0 1 15.5 6.6 ' +
+  'L14.7 10.6 H18.8 A1.7 1.7 0 0 1 20.45 12.7 L19.2 18 A1.9 1.9 0 0 1 17.35 19.6 Z';
+
+function Thumb({
+  size,
+  color,
+  filled,
+  down,
+}: {
+  size: number;
+  color: string;
+  filled: boolean;
+  down: boolean;
+}) {
+  const paint = { stroke: color, strokeWidth: 1.8, strokeLinejoin: 'round' as const };
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <G transform={down ? 'scale(1,-1) translate(0,-24)' : undefined}>
+        <Rect {...THUMB_CUFF} {...paint} fill={filled ? color : 'none'} />
+        <Path d={THUMB_HAND} {...paint} fill={filled ? color : 'none'} />
+      </G>
+    </Svg>
+  );
+}
+
+export function ThumbsUpIcon({ size = 24, color = '#fff', filled = false }: CircleIconProps) {
+  return <Thumb size={size} color={color} filled={filled} down={false} />;
+}
+
+export function ThumbsDownIcon({ size = 24, color = '#fff', filled = false }: CircleIconProps) {
+  return <Thumb size={size} color={color} filled={filled} down />;
 }
