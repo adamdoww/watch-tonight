@@ -72,13 +72,25 @@ export async function posterWall(
   serviceIds: string[],
   take = 12,
 ): Promise<string[]> {
-  if (serviceIds.length === 0) return [];
-
-  const { data, error } = await supabase
+  /*
+   * No services chosen means every service the country carries — the same rule
+   * 20260922140000_all_services_fallback.sql applies to the ring, the service row and the
+   * quiz. Here that is simply the absence of the service filter: availability rows exist
+   * only for services the catalog carries, so country alone is the whole country.
+   *
+   * Returning [] instead, as this did, left the band empty on a screen whose numbers had
+   * already filled in — which read as the art failing to load rather than as a setting
+   * nobody had chosen.
+   */
+  const query = supabase
     .from('movie')
     .select('poster_url, rating, availability!inner(service_id, country_code)')
-    .eq('availability.country_code', countryCode)
-    .in('availability.service_id', serviceIds)
+    .eq('availability.country_code', countryCode);
+
+  const { data, error } = await (serviceIds.length > 0
+    ? query.in('availability.service_id', serviceIds)
+    : query
+  )
     .not('poster_url', 'is', null)
     .gte('rating', MIN_RATING)
     .order('rating', { ascending: false })

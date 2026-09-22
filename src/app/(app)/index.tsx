@@ -3,7 +3,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -16,6 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { useAuth } from '@/lib/auth';
+import { DESKTOP_NAV_HEIGHT, useDesktop } from '@/lib/desktop';
 import { countTonight, currentServices } from '@/lib/onboarding';
 import { posterWall, serviceCounts, type ServiceCount } from '@/lib/tonight';
 import { brand, ground } from '@/theme/colors';
@@ -85,12 +94,27 @@ const BREATHING_ROOM = 24; // above and below the lockup, so it is not wedged
  */
 const PLACEHOLDER_COLUMNS = [0, 1, 2].map(() => ['', '', '']);
 
+/**
+ * Desktop: this screen's own two bands, laid out for a browser rather than stretched from a
+ * phone. The posters run as a cinematic band across the full width — eight across at poster
+ * size, not three blown up — and everything that must be legible sits centred beneath it,
+ * with the ring straddling the fade exactly as it does on the phone.
+ *
+ * Eight columns of two rows, so the wall asks for sixteen posters.
+ */
+const DESK_COLS = 8;
+const DESK_POSTERS = 16;
+const DESK_PLACEHOLDER_COLUMNS = Array.from({ length: DESK_COLS }, () => ['', '']);
+/** The share of the page below the nav that the band owns before it has faded out. */
+const DESK_BAND = 0.56;
+
 export default function Tonight() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const { profile, session } = useAuth();
+  const desktop = useDesktop();
 
   const [count, setCount] = useState<number | null>(null);
   const [shown, setShown] = useState(0);
@@ -145,9 +169,10 @@ export default function Tonight() {
        */
       currentServices(userId)
         .then(async (ids) => {
-          const key = `${countryCode}|${[...ids].sort().join(',')}`;
+          const take = desktop ? DESK_POSTERS : 9;
+          const key = `${countryCode}|${[...ids].sort().join(',')}|${take}`;
           if (key === wallKey.current) return;
-          const urls = await posterWall(countryCode, ids, 9);
+          const urls = await posterWall(countryCode, ids, take);
           if (!active) return;
           // Recorded only on success, so a failed read is retried on the next focus rather
           // than being remembered as a wall we already have.
@@ -160,7 +185,7 @@ export default function Tonight() {
       return () => {
         active = false;
       };
-    }, [userId, countryCode]),
+    }, [userId, countryCode, desktop]),
   );
 
   // The number counts up on arrival, as on the ready screen. Driven in JS rather than on
@@ -238,6 +263,190 @@ export default function Tonight() {
 
   /** Where the poster band stops, as a fraction of the screen, for the gradient to hit. */
   const fadeEnd = wallHeight / height;
+
+  const service = (s: ServiceCount, style: StyleProp<ViewStyle>) => (
+    <View
+      key={s.serviceId}
+      style={style}
+      accessible
+      // The wordmark carries no text, so the label restores it for a reader.
+      accessibilityLabel={`${s.name}: ${s.eligible.toLocaleString()} movies`}
+    >
+      <Text style={styles.serviceCount}>{s.eligible.toLocaleString()}</Text>
+      {s.logoUrl ? (
+        <Image
+          source={{ uri: s.logoUrl }}
+          style={styles.serviceLogo}
+          contentFit="contain"
+          transition={160}
+          accessible={false}
+        />
+      ) : (
+        <Text style={styles.serviceName} numberOfLines={1}>
+          {s.name}
+        </Text>
+      )}
+    </View>
+  );
+
+  /*
+   * ⚠ THE BUTTON CANNOT OFFER A QUIZ THAT CANNOT RETURN ANYTHING.
+   *
+   * With no COUNTRY there is no profile row, `suggest_candidates` has no ctx to join, and a
+   * quiz would run its five questions, spend the wait and land on an empty picks screen.
+   * This screen is already in that state: the focus effect bails on a missing country, so
+   * the ring has no number, the band has no posters and there is no service row.
+   *
+   * ⚠ IT IS KEYED ON THE PROFILE, NOT ON `setupComplete`. Since
+   * 20260922140000_all_services_fallback.sql, choosing NO services means every service the
+   * country carries — so a skipped services screen is a working app and must still say
+   * "Start quiz". Only a missing country is a dead end. Using setupComplete here would send
+   * someone back to a screen they deliberately skipped, to fix something that is not broken.
+   *
+   * The wording is the Profile screen's, not a new one: the row that reports the problem is
+   * the row that fixes it.
+   */
+  const needsSetup = !profile;
+
+  const startQuiz = (style: StyleProp<ViewStyle>) => (
+    <Animated.View style={pillStyle}>
+      <Pressable
+        // /quiz sits at the root rather than inside (app), so it covers the tab bar
+        // instead of drawing under it.
+        onPress={() => router.push(needsSetup ? '/country' : '/quiz')}
+        onPressIn={() => {
+          press.value = withTiming(1, { duration: 90 });
+        }}
+        onPressOut={() => {
+          press.value = withTiming(0, { duration: 160 });
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={needsSetup ? 'Finish setting up' : 'Start quiz'}
+        style={({ pressed }) => [styles.pill, style, pressed && styles.pressed]}
+      >
+        <Text style={[styles.pillLabel, desktop && desk.pillLabel]}>
+          {needsSetup ? 'Finish setting up' : 'Start quiz'}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+
+  if (desktop) {
+    const pageHeight = height - DESKTOP_NAV_HEIGHT;
+    const tile = width / DESK_COLS;
+    // Sized off the page height, so a tall monitor is not a small ring in a lot of air.
+    const ring = Math.round(Math.min(260, Math.max(200, pageHeight * 0.26)));
+    // Everything under the fade: the lower half of the ring, the services row, the button,
+    // and air beneath it. On a short window the band gives up height rather than pushing
+    // the button to the bottom edge — at 1024x768 it had 18px left.
+    const below = ring / 2 + (services.length > 1 ? 30 + SERVICE_ROW_HEIGHT : 0) + 36 + 60 + 48;
+    const band = Math.round(Math.min(pageHeight * DESK_BAND, pageHeight - below));
+    const ringScale = ring / 220;
+    const fade = band / pageHeight;
+    const deskColumns = Array.from({ length: DESK_COLS }, (_, c) =>
+      posters.filter((_, i) => i % DESK_COLS === c),
+    );
+    return (
+      <View style={styles.root}>
+        <StatusBar style="light" />
+
+        <Animated.View style={[styles.wall, wallStyle]} pointerEvents="none">
+          {(posters.length > 0 ? deskColumns : DESK_PLACEHOLDER_COLUMNS).map((col, c) => (
+            <View key={c} style={[styles.column, c % 2 === 1 && styles.columnDropped]}>
+              {col.map((url, i) =>
+                posters.length > 0 ? (
+                  <Image
+                    key={url}
+                    source={{ uri: url }}
+                    style={{ width: tile, height: tile * 1.5 }}
+                    contentFit="cover"
+                    transition={420}
+                    accessible={false}
+                  />
+                ) : (
+                  <View
+                    key={`ph-${c}-${i}`}
+                    style={[styles.placeholderTile, { width: tile, height: tile * 1.5 }]}
+                  />
+                ),
+              )}
+            </View>
+          ))}
+        </Animated.View>
+
+        {/* The phone's ramp, tied to where the band ends on this page. */}
+        <LinearGradient
+          colors={[
+            'rgba(18, 18, 18, 0.05)',
+            'rgba(18, 18, 18, 0.12)',
+            'rgba(18, 18, 18, 0.45)',
+            'rgba(18, 18, 18, 0.88)',
+            ground,
+            ground,
+          ]}
+          locations={[0, fade * 0.45, fade * 0.7, fade * 0.88, fade, 1]}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+
+        {/* The ring's centre sits on the end of the fade, as it straddles it on the phone. */}
+        <View style={[desk.content, { paddingTop: Math.max(24, band - ring / 2) }]}>
+          <View style={{ width: ring, height: ring }}>
+            {/* The same local darkening the phone puts behind the ring, so the number reads
+                whatever poster tonight's shuffle put behind it. */}
+            <View
+              style={[
+                styles.scrim,
+                { top: -SCRIM_PAD, left: -SCRIM_PAD, right: -SCRIM_PAD, bottom: -SCRIM_PAD },
+              ]}
+              pointerEvents="none"
+            >
+              <Svg width="100%" height="100%">
+                <Defs>
+                  <RadialGradient id="deskRingScrim" cx="50%" cy="50%" rx="50%" ry="50%">
+                    <Stop offset="0" stopColor={ground} stopOpacity={0.92} />
+                    <Stop offset="0.34" stopColor={ground} stopOpacity={0.86} />
+                    <Stop offset="0.66" stopColor={ground} stopOpacity={0.46} />
+                    <Stop offset="1" stopColor={ground} stopOpacity={0} />
+                  </RadialGradient>
+                </Defs>
+                <Rect x="0" y="0" width="100%" height="100%" fill="url(#deskRingScrim)" />
+              </Svg>
+            </View>
+
+            <View
+              style={[
+                styles.ring,
+                { width: ring, height: ring, borderRadius: ring / 2 },
+              ]}
+            >
+              {count === null ? (
+                <Text style={[styles.ringLabel, desk.ringLabel]}>Ready when you are</Text>
+              ) : (
+                <>
+                  <Text
+                    style={[
+                      styles.ringCount,
+                      { fontSize: 54 * ringScale, lineHeight: 62 * ringScale, letterSpacing: -1.5 },
+                    ]}
+                  >
+                    {shown.toLocaleString()}
+                  </Text>
+                  <Text style={[styles.ringLabel, desk.ringLabel]}>movies tonight</Text>
+                </>
+              )}
+            </View>
+          </View>
+
+          {services.length > 1 ? (
+            <View style={desk.services}>{services.map((s) => service(s, desk.service))}</View>
+          ) : null}
+
+          {startQuiz(desk.pill)}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root}>
@@ -373,61 +582,21 @@ export default function Tonight() {
 
           {services.length > 1 ? (
             <View style={styles.services}>
-              {services.map((s) => (
-                <View
-                  key={s.serviceId}
-                  style={[styles.service, { width: `${100 / perRow}%` }]}
-                  accessible
-                  // The wordmark carries no text, so the label restores it for a reader.
-                  accessibilityLabel={`${s.name}: ${s.eligible.toLocaleString()} movies`}
-                >
-                  <Text style={styles.serviceCount}>{s.eligible.toLocaleString()}</Text>
-                  {s.logoUrl ? (
-                    <Image
-                      source={{ uri: s.logoUrl }}
-                      style={styles.serviceLogo}
-                      contentFit="contain"
-                      transition={160}
-                      accessible={false}
-                    />
-                  ) : (
-                    <Text style={styles.serviceName} numberOfLines={1}>
-                      {s.name}
-                    </Text>
-                  )}
-                </View>
-              ))}
+              {services.map((s) => service(s, [styles.service, { width: `${100 / perRow}%` }]))}
             </View>
           ) : null}
         </View>
 
-        <View style={styles.footer}>
-          <Animated.View style={pillStyle}>
-            <Pressable
-              // /quiz sits at the root rather than inside (app), so it covers the tab bar
-              // instead of drawing under it.
-              onPress={() => router.push('/quiz')}
-              onPressIn={() => {
-                press.value = withTiming(1, { duration: 90 });
-              }}
-              onPressOut={() => {
-                press.value = withTiming(0, { duration: 160 });
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Start quiz"
-              style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
-            >
-              <Text style={styles.pillLabel}>Start quiz</Text>
-            </Pressable>
-          </Animated.View>
-        </View>
+        <View style={styles.footer}>{startQuiz(null)}</View>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: ground },
+  // Clipped: the wall is taller than the screen by design, and on web an unclipped overflow
+  // made the whole document scrollable — down past the app into bare page background.
+  root: { flex: 1, backgroundColor: ground, overflow: 'hidden' },
   wall: {
     position: 'absolute',
     top: 0,
@@ -501,4 +670,22 @@ const styles = StyleSheet.create({
   },
   pillLabel: { color: brand.onPrimary, fontSize: 16, fontWeight: '700' },
   pressed: { opacity: 0.85 },
+});
+
+const desk = StyleSheet.create({
+  content: { flex: 1, alignItems: 'center' },
+  ringLabel: { fontSize: 14, marginTop: 2 },
+  // One centred line: a desktop has the width for every service a country offers.
+  services: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    maxWidth: 960,
+    marginTop: 30,
+    columnGap: 36,
+    rowGap: 20,
+  },
+  service: { width: 104, alignItems: 'center' },
+  pill: { width: 320, height: 60, borderRadius: 30, marginTop: 36 },
+  pillLabel: { fontSize: 17 },
 });
