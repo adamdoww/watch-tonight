@@ -7,16 +7,19 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type TextStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { countryName } from '@/lib/countries';
+import { useDesktop } from '@/lib/desktop';
 import { Flag } from '@/ui/Flag';
 
 /**
- * Full-screen picker: search at the top, one tappable row per country.
+ * Full-screen picker: search at the top, one tappable row per country. On a desktop
+ * browser the same picker is a centred dialog over the screen that opened it.
  *
  * The list is the countries the catalog actually covers, not every country in the
  * world — offering one we have no movies for would be a promise the app cannot keep.
@@ -35,6 +38,8 @@ export function CountryPicker({
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const desktop = useDesktop();
+  const { height } = useWindowDimensions();
   const [query, setQuery] = useState('');
 
   const matches = useMemo(() => {
@@ -45,14 +50,21 @@ export function CountryPicker({
     );
   }, [codes, query]);
 
-  return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent={false}>
+  const panel = (
+    <>
       {/*
         A floor, not just the inset: this lives inside a Modal, which is its own window and
         so never sees the safe-area provider's measurements — `insets.top` is 0 in here on
         web and can be 0 on a device too, leaving the title against the screen edge.
       */}
-      <View style={[styles.root, { paddingTop: Math.max(insets.top + 16, 40) }]}>
+      <View
+        style={[
+          styles.root,
+          desktop
+            ? [styles.dialog, { maxHeight: Math.min(640, height * 0.8) }]
+            : { paddingTop: Math.max(insets.top + 16, 40) },
+        ]}
+      >
         <View style={styles.header}>
           <Text style={styles.title}>Choose your country</Text>
           <Pressable
@@ -79,6 +91,9 @@ export function CountryPicker({
         />
 
         <FlatList
+          // On desktop the list sizes to its rows and only scrolls past the dialog's cap:
+          // two countries should not open a 640-tall box.
+          style={desktop ? styles.dialogList : undefined}
           data={matches}
           keyExtractor={(c) => c}
           keyboardShouldPersistTaps="handled"
@@ -95,7 +110,7 @@ export function CountryPicker({
                 onClose();
               }}
               accessibilityRole="radio"
-              accessibilityState={{ checked: selected === item }}
+              aria-checked={selected === item}
               accessibilityLabel={countryName(item)}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >
@@ -106,6 +121,30 @@ export function CountryPicker({
           )}
         />
       </View>
+    </>
+  );
+
+  return (
+    <Modal
+      visible={visible}
+      animationType={desktop ? 'fade' : 'slide'}
+      onRequestClose={onClose}
+      transparent={desktop}
+    >
+      {desktop ? (
+        <View style={styles.overlay}>
+          {/* A sibling behind the dialog, not its parent, so a click inside the dialog
+              cannot bubble out and close it. */}
+          <Pressable
+            onPress={onClose}
+            accessibilityLabel="Close"
+            style={StyleSheet.absoluteFill}
+          />
+          {panel}
+        </View>
+      ) : (
+        panel
+      )}
     </Modal>
   );
 }
@@ -116,6 +155,29 @@ const webOutlineReset =
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000', paddingHorizontal: 16 },
+  overlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+  },
+  // The desktop card's surface, so the dialog reads as part of the same step.
+  dialog: {
+    // Longhands, not `flex: 0`: react-native-web expands root's `flex: 1` to a 0% basis,
+    // and `flex: 0` leaves that basis in place, collapsing the dialog to its padding.
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
+    width: 460,
+    paddingTop: 24,
+    paddingHorizontal: 24,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#141414',
+    overflow: 'hidden',
+  },
+  dialogList: { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

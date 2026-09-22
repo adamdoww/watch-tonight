@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -25,6 +26,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/lib/auth';
+import { useDesktop } from '@/lib/desktop';
 import { humanError } from '@/lib/errors';
 import {
   catalogPage,
@@ -33,6 +35,7 @@ import {
   searchCatalog,
   type CatalogMovie,
 } from '@/lib/library';
+import { DesktopGround, DesktopMark } from '@/ui/FormStep';
 import { POSTER_RATIO } from '@/ui/poster';
 
 /**
@@ -62,6 +65,12 @@ const PAGE = 12;
 const GUTTER = 8;
 const ROW_GAP = 14;
 const COLS = 3;
+/**
+ * Desktop: the grid sits in a centred column, as the card steps before it do, and gains
+ * columns rather than stretching three posters across a monitor.
+ */
+const DESKTOP_COLS = 6;
+const DESKTOP_COLUMN_MAX = 1040;
 /** One screen of tiles plus some. Small enough that the first paint is quick. */
 const BATCH = 60;
 const SEARCH_DEBOUNCE_MS = 220;
@@ -70,6 +79,7 @@ export default function SeenScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const desktop = useDesktop();
   const { session } = useAuth();
   const userId = session?.user.id;
 
@@ -182,7 +192,11 @@ export default function SeenScreen() {
   // so a stale result set from a previous term can never show under a cleared search box.
   const searching = query.trim().length >= 2;
   const showing = searching ? (results ?? []) : browse;
-  const posterWidth = (width - PAGE * 2 - GUTTER * (COLS - 1)) / COLS;
+  const cols = desktop ? DESKTOP_COLS : COLS;
+  const column = desktop ? Math.min(width - 96, DESKTOP_COLUMN_MAX) : width;
+  // Centring goes in the content padding, never on a parent: see the frame note below.
+  const side = (width - column) / 2;
+  const posterWidth = (column - PAGE * 2 - GUTTER * (cols - 1)) / cols;
   const none = chosen.size === 0;
   const actionHeight = 52 + 18 + Math.max(insets.bottom, 12);
 
@@ -196,26 +210,34 @@ export default function SeenScreen() {
     setConfirming(true);
   }
 
+  const back = (
+    <Pressable
+      onPress={() => (router.canGoBack() ? router.back() : router.replace('/services'))}
+      accessibilityRole="button"
+      accessibilityLabel="Go back"
+      hitSlop={16}
+      style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+    >
+      <View style={styles.chevron} />
+    </Pressable>
+  );
+
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
+      {desktop ? <DesktopGround /> : null}
 
       {/* FormStep's header, matched deliberately so this reads as the same flow. The
           floor rather than the bare inset is the top-inset trap — insets.top is 0 on web
-          and inside a Modal. */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 16, 40) }]}>
-        <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/services'))}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          hitSlop={16}
-          style={({ pressed }) => [styles.back, pressed && styles.pressed]}
-        >
-          <View style={styles.chevron} />
-        </Pressable>
-        <Text style={styles.headerTitle}>About you</Text>
-        <View style={styles.back} />
-      </View>
+          and inside a Modal. On desktop it moves into the list header, as the card
+          steps carry it inside the card. */}
+      {desktop ? null : (
+        <View style={[styles.header, { paddingTop: Math.max(insets.top + 16, 40) }]}>
+          {back}
+          <Text style={styles.headerTitle}>About you</Text>
+          <View style={styles.back} />
+        </View>
+      )}
 
       {/*
         ⚠ THE LIST IS FULL WIDTH AND ITS PADDING LIVES IN contentContainerStyle. Putting
@@ -225,11 +247,16 @@ export default function SeenScreen() {
         against 12pt of content padding, so it clears both the content box and the frame.
       */}
       <FlatList
+        // FlatList cannot change numColumns in place; crossing the breakpoint remounts it.
+        key={cols}
         data={showing}
         keyExtractor={(m) => m.id}
-        numColumns={COLS}
+        numColumns={cols}
         columnWrapperStyle={styles.row}
-        contentContainerStyle={[styles.content, { paddingBottom: actionHeight + 24 }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingHorizontal: PAGE + side, paddingBottom: actionHeight + 24 },
+        ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onEndReached={() => {
@@ -240,8 +267,19 @@ export default function SeenScreen() {
         windowSize={7}
         removeClippedSubviews={false}
         ListHeaderComponent={
-          <View style={styles.listHeader}>
-            <Text accessibilityRole="header" style={styles.question}>
+          <View style={[styles.listHeader, desktop && desk.listHeader]}>
+            {desktop ? (
+              <>
+                <View style={desk.mark}>
+                  <DesktopMark />
+                </View>
+                <View style={desk.eyebrow}>
+                  {back}
+                  <Text style={desk.eyebrowTitle}>About you</Text>
+                </View>
+              </>
+            ) : null}
+            <Text accessibilityRole="header" style={[styles.question, desktop && desk.question]}>
               Which of these have you seen?
             </Text>
             <Text style={styles.helper}>
@@ -304,13 +342,30 @@ export default function SeenScreen() {
 
       {/* Pinned, not scrolled to. With 2,900 posters above it, a button at the end of the
           content is a button nobody reaches. */}
-      <View style={[styles.action, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <View
+        style={[
+          styles.action,
+          desktop && desk.action,
+          { paddingBottom: Math.max(insets.bottom, desktop ? 28 : 12) },
+        ]}
+      >
+        {/* On desktop the ground is a gradient, so a solid bar would cut a black strip
+            across it. The posters fade out under the button instead. */}
+        {desktop ? (
+          <LinearGradient
+            colors={['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.92)']}
+            locations={[0, 0.5]}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+        ) : null}
         <Pressable
           onPress={onDone}
           accessibilityRole="button"
           accessibilityLabel={none ? 'Skip' : 'Done'}
           style={({ pressed }) => [
             styles.next,
+            desktop && desk.next,
             none ? styles.nextOutline : styles.nextOn,
             pressed && styles.pressed,
           ]}
@@ -346,7 +401,7 @@ function MovieTile({
     <Pressable
       onPress={onPress}
       accessibilityRole="checkbox"
-      accessibilityState={{ checked: selected }}
+      aria-checked={selected}
       accessibilityLabel={
         movie.releaseYear ? `${movie.title}, ${movie.releaseYear}` : movie.title
       }
@@ -652,4 +707,15 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     marginTop: 34,
   },
+});
+
+const desk = StyleSheet.create({
+  listHeader: { paddingTop: 48 },
+  mark: { alignItems: 'center', marginBottom: 36 },
+  // Same header row the desktop cards carry: back chevron, then the step's name in gray.
+  eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: -12, marginBottom: 18 },
+  eyebrowTitle: { color: '#B3B3B3', fontSize: 15, fontWeight: '600' },
+  question: { fontSize: 28 },
+  action: { backgroundColor: 'transparent', paddingTop: 48, alignItems: 'center' },
+  next: { width: '100%', maxWidth: 380 },
 });

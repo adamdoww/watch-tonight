@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { primeAds } from '@/lib/ads';
 import { useAuth } from '@/lib/auth';
+import { useDesktop } from '@/lib/desktop';
 import { markWatched } from '@/lib/library';
 import {
   deferConfirmation,
@@ -18,9 +19,11 @@ import { PendingPrompt, type PromptStep, type Reason } from '@/ui/PendingPrompt'
 import { PosterFlight, type PosterRect } from '@/ui/PosterFlight';
 import { TabBar } from '@/ui/TabBar';
 import { Toast, useToast } from '@/ui/Toast';
+import { TopNav } from '@/ui/TopNav';
 
 export default function AppLayout() {
   const { stage, setupComplete } = useAuth();
+  const desktop = useDesktop();
 
   /**
    * Consent and the tracking prompt, asked once, HERE — on arrival in the app rather than
@@ -66,10 +69,13 @@ export default function AppLayout() {
     // lesson once, and tearing a navigator down takes its whole subtree with it.
     <View style={{ flex: 1 }}>
       <Tabs
-        tabBar={(props) => <TabBar {...props} />}
+        // A browser gets a web app's top bar, not the phone's floating pill. Positioned by the
+        // navigator rather than drawn over the scenes, so they start below it on their own.
+        tabBar={(props) => (desktop ? <TopNav {...props} /> : <TabBar {...props} />)}
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: '#000' },
+          tabBarPosition: desktop ? 'top' : 'bottom',
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'Tonight' }} />

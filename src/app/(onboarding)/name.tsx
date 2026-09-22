@@ -22,6 +22,7 @@ export default function NameScreen() {
 
   return (
     <FormStep
+      card
       title="Create account"
       backTo="/email"
       question="What should we call you?"

@@ -70,7 +70,7 @@ function ServiceTile({
       <Pressable
         onPress={onPress}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: selected }}
+        aria-checked={selected}
         accessibilityLabel={service.name}
         style={styles.tileWrap}
       >

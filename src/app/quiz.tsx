@@ -20,6 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useDesktop } from '@/lib/desktop';
 import { AVOID_NONE, CONTRADICTS, MAIN_QUIZ, type QuizAnswers } from '@/quiz/questions';
 import { brand, ground } from '@/theme/colors';
 import { ChevronLeftIcon, CloseIcon, TickIcon } from '@/ui/icons';
@@ -66,10 +67,22 @@ const ART: Record<string, number> = {
 
 const TILE_GAP = 12;
 
+/**
+ * Desktop: the same questionnaire in a centred column, never stretched across a monitor.
+ *
+ * Long answer lists run in TWO columns there. Nine rows stacked is a phone shape — on a
+ * laptop it needs scrolling to see answers that should all be in front of you at once.
+ */
+const DESK_COLUMN = 720;
+const DESK_TWO_COL_FROM = 6;
+/** A photograph tile that grows to half a 720 column is a photograph nobody asked for. */
+const DESK_TILE_MAX = 300;
+
 export default function Quiz() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const desktop = useDesktop();
   const reduceMotion = useReducedMotion();
 
   const [step, setStep] = useState(0);
@@ -87,7 +100,15 @@ export default function Quiz() {
 
   const columns = TILE_COLUMNS[question.id];
   const asTiles = columns !== undefined;
-  const tileWidth = asTiles ? (width - 40 - TILE_GAP * (columns - 1)) / columns : 0;
+  const column = Math.min(DESK_COLUMN, width - 80);
+  const tileWidth = !asTiles
+    ? 0
+    : desktop
+      ? Math.min(DESK_TILE_MAX, (column - TILE_GAP * (columns - 1)) / columns)
+      : (width - 40 - TILE_GAP * (columns - 1)) / columns;
+  // Two across only where the list is long enough to want it; three answers stay a stack.
+  const twoCol = desktop && !asTiles && question.options.length >= DESK_TWO_COL_FROM;
+  const rowWidth = twoCol ? (column - TILE_GAP) / 2 : undefined;
 
   const chosen = answers[question.id];
   const selected = Array.isArray(chosen) ? chosen : chosen ? [chosen] : [];
@@ -158,126 +179,176 @@ export default function Quiz() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <StatusBar style="light" />
 
-      <View style={styles.header}>
-        <Pressable
-          onPress={back}
-          accessibilityRole="button"
-          accessibilityLabel={onFirst ? 'Close' : 'Previous question'}
-          hitSlop={16}
-          style={styles.headerButton}
-        >
-          {onFirst ? <CloseIcon size={27} color="#fff" /> : <ChevronLeftIcon size={27} color="#fff" />}
-        </Pressable>
+      {/* Desktop: the whole header belongs to the content column — the control on its left
+          edge, the count on its right, the track spanning it — so nothing is stranded
+          against a window edge while the answers sit in the middle. */}
+      {desktop ? (
+        <View style={desk.header}>
+          <View style={{ width: column }}>
+            <View style={desk.headerRow}>
+              <Pressable
+                onPress={back}
+                accessibilityRole="button"
+                accessibilityLabel={onFirst ? 'Close' : 'Previous question'}
+                hitSlop={16}
+                style={styles.headerButton}
+              >
+                {onFirst ? (
+                  <CloseIcon size={27} color="#fff" />
+                ) : (
+                  <ChevronLeftIcon size={27} color="#fff" />
+                )}
+              </Pressable>
 
-        <Text style={styles.count}>
-          Question {step + 1} of {total}
-        </Text>
+              <Text style={[styles.count, desk.count]}>
+                Question {step + 1} of {total}
+              </Text>
+            </View>
 
-        <View
-          style={styles.track}
-          onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
-          accessibilityRole="progressbar"
-          accessibilityValue={{ min: 0, max: total, now: step }}
-        >
-          <Animated.View style={[styles.fill, fillStyle]} />
+            <View
+              style={styles.track}
+              onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
+              accessibilityRole="progressbar"
+              accessibilityValue={{ min: 0, max: total, now: step }}
+            >
+              <Animated.View style={[styles.fill, fillStyle]} />
+            </View>
+          </View>
         </View>
-      </View>
+      ) : (
+        <View style={styles.header}>
+          <Pressable
+            onPress={back}
+            accessibilityRole="button"
+            accessibilityLabel={onFirst ? 'Close' : 'Previous question'}
+            hitSlop={16}
+            style={styles.headerButton}
+          >
+            {onFirst ? (
+              <CloseIcon size={27} color="#fff" />
+            ) : (
+              <ChevronLeftIcon size={27} color="#fff" />
+            )}
+          </Pressable>
+
+          <Text style={styles.count}>
+            Question {step + 1} of {total}
+          </Text>
+
+          <View
+            style={styles.track}
+            onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: total, now: step }}
+          >
+            <Animated.View style={[styles.fill, fillStyle]} />
+          </View>
+        </View>
+      )}
 
       <ScrollView
-        contentContainerStyle={styles.body}
+        contentContainerStyle={[styles.body, desktop && desk.body]}
         showsVerticalScrollIndicator={false}
       >
-        <Text accessibilityRole="header" style={styles.question}>
-          {question.prompt}
-        </Text>
+        <View style={desktop ? { width: column } : undefined}>
+          <Text accessibilityRole="header" style={[styles.question, desktop && desk.question]}>
+            {question.prompt}
+          </Text>
 
-        <View style={asTiles ? styles.tiles : styles.rows}>
-          {question.options.map((option) => {
-            const on = selected.includes(option.id);
-            // "I'm up for anything" is the absence of a hard no, so it cannot coexist
-            // with one. Rather than silently clearing the others when it is ticked, the
-            // others go dim and stop responding — the rule becomes visible instead of
-            // being something you discover by watching your selections disappear.
-            // A hard no that contradicts what they already asked for is locked the same
-            // way, and for the same reason: asking to cry and then ruling out sad leaves
-            // nothing coherent to return, so the rule is shown rather than discovered.
-            const contradicted =
-              question.multi &&
-              typeof answers.want === 'string' &&
-              (CONTRADICTS[answers.want] ?? []).includes(option.id);
-            const lockedOut =
-              (question.multi && selected.includes(AVOID_NONE) && option.id !== AVOID_NONE) ||
-              contradicted;
-            return (
-              // The badge overhangs the corner, so it needs a wrapper that is not the
-              // thing being clipped by the row's own border radius.
-              <View key={option.id} style={asTiles ? { width: tileWidth } : undefined}>
-                <Pressable
-                  onPress={() => choose(option.id)}
-                  disabled={lockedOut}
-                  accessibilityRole={question.multi ? 'checkbox' : 'radio'}
-                  accessibilityState={{ checked: on, disabled: lockedOut }}
-                  accessibilityLabel={option.label}
-                  style={({ pressed }) => [
-                    asTiles ? styles.tile : styles.row,
-                    asTiles && ART[option.id] ? styles.tileArtFrame : null,
-                    on ? styles.selected : null,
-                    lockedOut && styles.rowLocked,
-                    pressed && !lockedOut && styles.rowPressed,
-                  ]}
-                >
-                  {asTiles && ART[option.id] ? (
-                    <Image
-                      source={ART[option.id]}
-                      style={[styles.tileArt, { width: tileWidth, height: tileWidth }]}
-                      contentFit="cover"
-                      accessible={false}
-                    />
-                  ) : (
-                    <QuizIcon
-                      option={option.id}
-                      size={asTiles ? (columns === 2 ? 60 : 40) : 22}
-                      color={on ? '#fff' : '#9A9A9A'}
-                    />
-                  )}
-                  <Text
-                    style={[
-                      asTiles ? styles.tileLabel : styles.rowLabel,
-                      on && styles.rowLabelOn,
+          <View style={[asTiles ? styles.tiles : styles.rows, desktop && asTiles && desk.tiles, twoCol && desk.rows]}>
+            {question.options.map((option) => {
+              const on = selected.includes(option.id);
+              // "I'm up for anything" is the absence of a hard no, so it cannot coexist
+              // with one. Rather than silently clearing the others when it is ticked, the
+              // others go dim and stop responding — the rule becomes visible instead of
+              // being something you discover by watching your selections disappear.
+              // A hard no that contradicts what they already asked for is locked the same
+              // way, and for the same reason: asking to cry and then ruling out sad leaves
+              // nothing coherent to return, so the rule is shown rather than discovered.
+              const contradicted =
+                question.multi &&
+                typeof answers.want === 'string' &&
+                (CONTRADICTS[answers.want] ?? []).includes(option.id);
+              const lockedOut =
+                (question.multi && selected.includes(AVOID_NONE) && option.id !== AVOID_NONE) ||
+                contradicted;
+              return (
+                // The badge overhangs the corner, so it needs a wrapper that is not the
+                // thing being clipped by the row's own border radius.
+                <View key={option.id} style={asTiles ? { width: tileWidth } : { width: rowWidth }}>
+                  <Pressable
+                    onPress={() => choose(option.id)}
+                    disabled={lockedOut}
+                    accessibilityRole={question.multi ? 'checkbox' : 'radio'}
+                    aria-checked={on}
+                    aria-disabled={lockedOut}
+                    accessibilityLabel={option.label}
+                    style={({ pressed }) => [
+                      asTiles ? styles.tile : styles.row,
+                      asTiles && ART[option.id] ? styles.tileArtFrame : null,
+                      on ? styles.selected : null,
+                      lockedOut && styles.rowLocked,
+                      pressed && !lockedOut && styles.rowPressed,
                     ]}
                   >
-                    {option.label}
-                  </Text>
+                    {asTiles && ART[option.id] ? (
+                      <Image
+                        source={ART[option.id]}
+                        style={[styles.tileArt, { width: tileWidth, height: tileWidth }]}
+                        contentFit="cover"
+                        accessible={false}
+                      />
+                    ) : (
+                      <QuizIcon
+                        option={option.id}
+                        size={asTiles ? (columns === 2 ? 60 : 40) : 22}
+                        color={on ? '#fff' : '#9A9A9A'}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        asTiles ? styles.tileLabel : styles.rowLabel,
+                        on && styles.rowLabelOn,
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
 
-                  {question.multi ? (
-                    <View style={[styles.check, on && styles.checkOn]}>
-                      {on ? <TickIcon size={13} color={brand.onPrimary} /> : null}
+                    {question.multi ? (
+                      <View style={[styles.check, on && styles.checkOn]}>
+                        {on ? <TickIcon size={13} color={brand.onPrimary} /> : null}
+                      </View>
+                    ) : null}
+                  </Pressable>
+
+                  {/*
+                    Single-select gets a round badge on the corner, and only once chosen —
+                    you never dwell in the unselected state because the tap advances you.
+
+                    Multi-select gets a SQUARE control, inline, VISIBLE BEFORE IT IS TAPPED.
+                    All three differences are deliberate: round means one, square means many
+                    (the oldest convention in interface design), and an affordance you only
+                    see after tapping teaches you the rule too late to use it.
+                  */}
+                  {!question.multi && on ? (
+                    <View style={styles.badge} pointerEvents="none">
+                      <TickIcon size={13} color={brand.onPrimary} />
                     </View>
                   ) : null}
-                </Pressable>
-
-                {/*
-                  Single-select gets a round badge on the corner, and only once chosen —
-                  you never dwell in the unselected state because the tap advances you.
-
-                  Multi-select gets a SQUARE control, inline, VISIBLE BEFORE IT IS TAPPED.
-                  All three differences are deliberate: round means one, square means many
-                  (the oldest convention in interface design), and an affordance you only
-                  see after tapping teaches you the rule too late to use it.
-                */}
-                {!question.multi && on ? (
-                  <View style={styles.badge} pointerEvents="none">
-                    <TickIcon size={13} color={brand.onPrimary} />
-                  </View>
-                ) : null}
-              </View>
-            );
-          })}
+                </View>
+              );
+            })}
+          </View>
         </View>
       </ScrollView>
 
       {question.multi ? (
-        <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+        <View
+          style={[
+            styles.footer,
+            desktop ? desk.footer : { paddingBottom: insets.bottom + 12 },
+          ]}
+        >
           <Pressable
             onPress={() => advance()}
             disabled={selected.length === 0}
@@ -285,6 +356,7 @@ export default function Quiz() {
             accessibilityState={{ disabled: selected.length === 0 }}
             style={({ pressed }) => [
               styles.next,
+              desktop && desk.next,
               selected.length === 0 && styles.nextOff,
               pressed && selected.length > 0 && styles.rowPressed,
             ]}
@@ -399,4 +471,25 @@ const styles = StyleSheet.create({
   nextOff: { backgroundColor: '#333333' },
   nextLabel: { color: brand.onPrimary, fontSize: 16, fontWeight: '700' },
   nextLabelOff: { color: '#8A8A8A' },
+});
+
+const desk = StyleSheet.create({
+  header: { alignItems: 'center', paddingTop: 24, paddingBottom: 18 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  count: { marginTop: 0 },
+  // Centred in what is left under the header, rather than pinned to the top of a tall
+  // window. Every question fits, so growing to fill can never push the first answer out
+  // of reach: nine rows in two columns is the tallest, at ~420pt.
+  body: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 40 },
+  question: { fontSize: 32, lineHeight: 40, textAlign: 'center', marginBottom: 32 },
+  // Two across, wrapping: nine answers are five and four rather than a column that scrolls.
+  rows: { flexDirection: 'row', flexWrap: 'wrap', columnGap: TILE_GAP, rowGap: TILE_GAP },
+  tiles: { justifyContent: 'center' },
+  footer: { alignItems: 'center', paddingBottom: 40 },
+  next: { width: 320 },
 });

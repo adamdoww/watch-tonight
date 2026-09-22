@@ -59,6 +59,7 @@ export default function SignIn() {
 
   return (
     <FormStep
+      card
       title="Log in"
       backTo="/email"
       question="Enter your password"

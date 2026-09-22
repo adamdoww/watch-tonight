@@ -88,3 +88,8 @@ site/posters/
 # ⚠ A FRESH CLONE THEREFORE BUILDS WITH AN EMPTY WELCOME SCREEN. Run `npm run assets:welcome`
 # to fetch them back — it reads the URLs from the live catalog, so it needs .env.
 assets/images/welcome/
+
+# The desktop landing page's phone screenshots. Same rule: they show licensed poster art.
+# They are the App Store screenshots (quiz, picks, why this one) at 600px WebP, and there is
+# no script to refetch them — a fresh clone needs them copied back in by hand.
+assets/images/landing/

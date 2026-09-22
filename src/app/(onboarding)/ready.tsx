@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -12,9 +12,17 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/lib/auth';
+import { useDesktop } from '@/lib/desktop';
 import { countTonight } from '@/lib/onboarding';
 import { brand } from '@/theme/colors';
 import { CouchMark } from '@/ui/CouchMark';
+
+/**
+ * Desktop: the whole composition is held to this frame, centred. Spread across a monitor,
+ * the watermarks drifted to opposite corners of the window, the lockup was a small island
+ * between them and Continue ran the full width of the screen.
+ */
+const DESKTOP_FRAME = { width: 1160, height: 760 };
 
 /**
  * The payoff. Onboarding asked for five things; this is the one screen that answers with
@@ -27,6 +35,13 @@ import { CouchMark } from '@/ui/CouchMark';
  */
 export default function Ready() {
   const router = useRouter();
+  const desktop = useDesktop();
+  const { width, height } = useWindowDimensions();
+  // Clamped to the window, and the watermarks sized off the frame, so they clear the
+  // Continue button at 1024 as well as at 1920.
+  const frameWidth = Math.min(DESKTOP_FRAME.width, width - 48);
+  const frameHeight = Math.min(DESKTOP_FRAME.height, height - 32);
+  const watermark = Math.min(360, frameWidth * 0.28);
   const insets = useSafeAreaInsets();
   const { refresh } = useAuth();
   const reduceMotion = useReducedMotion();
@@ -100,6 +115,17 @@ export default function Ready() {
     transform: [{ translateY: (1 - buttonP.value) * 14 }],
   }));
 
+  const onward = (
+    <Pressable
+      onPress={() => router.replace('/')}
+      accessibilityRole="button"
+      accessibilityLabel="Continue"
+      style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
+    >
+      <Text style={styles.pillLabel}>Continue</Text>
+    </Pressable>
+  );
+
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
@@ -118,17 +144,40 @@ export default function Ready() {
         shape forces. It wants Adam's eye — the treatment was designed for a different mark.
       */}
       <View style={styles.watermark} pointerEvents="none">
-        <View style={[styles.wmItem, { top: 58, left: 10 }]}>
-          <CouchMark size={300} color="rgba(255,255,255,0.10)" />
-        </View>
-        <View style={[styles.wmItem, { bottom: 96, right: 10 }]}>
-          <CouchMark size={300} color="rgba(255,255,255,0.08)" />
-        </View>
+        {desktop ? (
+          <View
+            style={[
+              styles.wmItem,
+              {
+                width: frameWidth,
+                height: frameHeight,
+                left: (width - frameWidth) / 2,
+                top: (height - frameHeight) / 2,
+              },
+            ]}
+          >
+            <View style={[styles.wmItem, { top: 0, left: 0 }]}>
+              <CouchMark size={watermark} color="rgba(255,255,255,0.10)" />
+            </View>
+            <View style={[styles.wmItem, { bottom: 0, right: 0 }]}>
+              <CouchMark size={watermark} color="rgba(255,255,255,0.08)" />
+            </View>
+          </View>
+        ) : (
+          <>
+            <View style={[styles.wmItem, { top: 58, left: 10 }]}>
+              <CouchMark size={300} color="rgba(255,255,255,0.10)" />
+            </View>
+            <View style={[styles.wmItem, { bottom: 96, right: 10 }]}>
+              <CouchMark size={300} color="rgba(255,255,255,0.08)" />
+            </View>
+          </>
+        )}
       </View>
 
       <View style={styles.centre}>
         <Animated.View style={markStyle}>
-          <CouchMark size={84} color="#FFFFFF" />
+          <CouchMark size={desktop ? 120 : 84} color="#FFFFFF" />
         </Animated.View>
 
         {/*
@@ -138,30 +187,31 @@ export default function Ready() {
         */}
         <Animated.View style={[styles.countBlock, countStyle]}>
           {count === null ? null : (
-            <Text style={styles.count}>{shown.toLocaleString()}</Text>
+            <Text style={[styles.count, desktop && desk.count]}>{shown.toLocaleString()}</Text>
           )}
-          <Text style={styles.unit}>
+          <Text style={[styles.unit, desktop && desk.unit]}>
             {count === null ? "You're ready to go" : 'movies to pick from'}
           </Text>
         </Animated.View>
 
-        <Animated.Text style={[styles.question, questionStyle]}>
+        <Animated.Text style={[styles.question, desktop && desk.question, questionStyle]}>
           What are you watching tonight?
         </Animated.Text>
+
+        {/* On desktop the way onward sits under the words, as Disney+'s welcome does,
+            rather than pinned to the foot of a screen it would span. */}
+        {desktop ? (
+          <Animated.View style={[desk.action, buttonStyle]}>{onward}</Animated.View>
+        ) : null}
       </View>
 
-      <Animated.View
-        style={[styles.footer, { paddingBottom: insets.bottom + 28 }, buttonStyle]}
-      >
-        <Pressable
-          onPress={() => router.replace('/')}
-          accessibilityRole="button"
-          accessibilityLabel="Continue"
-          style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
+      {desktop ? null : (
+        <Animated.View
+          style={[styles.footer, { paddingBottom: insets.bottom + 28 }, buttonStyle]}
         >
-          <Text style={styles.pillLabel}>Continue</Text>
-        </Pressable>
-      </Animated.View>
+          {onward}
+        </Animated.View>
+      )}
     </View>
   );
 }
@@ -201,4 +251,13 @@ const styles = StyleSheet.create({
   },
   pillLabel: { color: brand.primary, fontSize: 16, fontWeight: '700' },
   pressed: { opacity: 0.8 },
+});
+
+const desk = StyleSheet.create({
+  count: { fontSize: 128, lineHeight: 136, letterSpacing: -5 },
+  unit: { fontSize: 24, marginTop: 0 },
+  question: { fontSize: 20, lineHeight: 28, maxWidth: 360, marginTop: 40 },
+  // The width of the previous screen's Done, so the button does not change size between
+  // the last two steps.
+  action: { width: 380, marginTop: 48 },
 });

@@ -49,7 +49,7 @@ export function TabBar({ state, descriptors, navigation }: TabBarProps) {
                 if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
               }}
               accessibilityRole="button"
-              accessibilityState={{ selected: focused }}
+              aria-selected={focused}
               accessibilityLabel={label}
               style={[styles.tab, focused && styles.tabActive]}
             >

@@ -10,6 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { useDesktop } from '@/lib/desktop';
 import { brand } from '@/theme/colors';
 import { PlusCircleIcon } from '@/ui/icons';
 
@@ -37,6 +38,7 @@ export type ToastState = { text: string; posterUrl: string | null; mark?: ToastM
 const TOAST_MS = 2600;
 
 const POSTER_RATIO = 1.4;
+const TOAST_DESKTOP_WIDTH = 440;
 
 /**
  * Owns the timer as well as the text, because the two are the same fact: a toast that is
@@ -77,6 +79,7 @@ export function Toast({
   gutter?: number;
 }) {
   const reduceMotion = useReducedMotion();
+  const desktop = useDesktop();
   const [shown, setShown] = useState<ToastState>(toast);
   const open = useSharedValue(0);
 
@@ -107,7 +110,13 @@ export function Toast({
 
   return (
     <Animated.View
-      style={[styles.toast, { bottom, left: gutter, right: gutter }, style]}
+      style={[
+        styles.toast,
+        // Desktop ignores the host's phone offsets — those clear a tab pill and a thumb-height
+        // button that are not there — and sits as a fixed-width strip at the foot of the window.
+        desktop ? styles.desktop : { bottom, left: gutter, right: gutter },
+        style,
+      ]}
       // Nothing to tap, and it must never swallow a tap meant for whatever is under it.
       pointerEvents="none"
       accessibilityLiveRegion="polite"
@@ -162,4 +171,5 @@ const styles = StyleSheet.create({
     backgroundColor: '#DDD',
   },
   text: { flex: 1, color: '#000', fontSize: 14.5, fontWeight: '600' },
+  desktop: { bottom: 32, left: '50%', width: TOAST_DESKTOP_WIDTH, marginLeft: -TOAST_DESKTOP_WIDTH / 2 },
 });

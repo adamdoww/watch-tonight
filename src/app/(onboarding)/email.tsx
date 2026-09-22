@@ -64,6 +64,7 @@ export default function EmailScreen() {
 
   return (
     <FormStep
+      card
       title={mode === 'login' ? 'Log in' : 'Create account'}
       backTo="/welcome"
       question="What's your email?"
