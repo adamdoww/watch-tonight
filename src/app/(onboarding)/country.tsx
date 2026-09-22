@@ -18,6 +18,16 @@ import { SelectField } from '@/ui/SelectField';
  * and it is the column every availability query filters on. The list comes from
  * country_service, so a new country appears here the moment its catalog is populated.
  *
+ * ⚠ THERE IS DELIBERATELY NO WAY OFF THIS SCREEN BUT ANSWERING IT. Adam's call, 2026-09-22.
+ * It used to carry `dismissTo="/"`, and closing it dropped the user into an app that could
+ * not work: the Tonight screen's focus effect bails on a missing country, so the ring has
+ * no number, the band has no posters and there is no service row. Every availability query
+ * filters on this column — without it the app has nothing to show and no way to say why.
+ *
+ * FormStep draws a 36pt spacer in place of the missing control, so the title stays on the
+ * centre line. Reopening the app is still an escape: that raises INITIAL_SESSION rather
+ * than SIGNED_IN, so the gate lets them into the app, where "Finish setting up" brings
+ * them back here. Nobody is locked in; they just cannot walk past it.
  */
 export default function CountryScreen() {
   const router = useRouter();
@@ -72,10 +82,10 @@ export default function CountryScreen() {
   return (
     <>
       <FormStep
+        card
         title="About you"
         question="Where do you watch?"
         helper="Streaming catalogs differ by country, so this decides what we'll suggest."
-        dismissTo="/"
         error={error}
         nextDisabled={!selected || busy}
         onNext={onNext}

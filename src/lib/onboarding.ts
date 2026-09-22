@@ -50,15 +50,27 @@ function toPlainDate(d: Date): string {
  */
 export async function createProfile(args: {
   userId: string;
-  name: string;
-  email: string;
+  /** Null for a guest — an anonymous user has no name and no email to write. */
+  name: string | null;
+  email: string | null;
   countryCode: string;
   birthDate?: Date | null;
 }): Promise<void> {
   const { error } = await supabase.from('profile').upsert({
     id: args.userId,
-    name: args.name.trim(),
-    email: args.email,
+    /*
+     * ⚠ EMPTY BECOMES NULL, AND THAT IS THE WHOLE REASON THIS COERCION IS HERE RATHER
+     * THAN AT THE CALL SITE. A guest reaches the country screen with no email and no
+     * metadata name, so the ordinary `?? ''` fallbacks above produce empty strings —
+     * and production carries a unique index on profile.email. The first guest would
+     * store '', and the SECOND guest ever created would fail to finish onboarding with
+     * a duplicate key error that looks like a bug in the country screen.
+     *
+     * Postgres allows any number of NULLs under a unique index. Doing it at the write
+     * means no caller has to remember.
+     */
+    name: args.name?.trim() || null,
+    email: args.email || null,
     country_code: args.countryCode,
     // Optional: the screen that asks for it can be closed, and older accounts have none.
     birth_date: args.birthDate ? toPlainDate(args.birthDate) : null,

@@ -77,7 +77,10 @@
     "verify:errors": "tsx scripts/verify-errors.ts",
     "purge:test-data": "tsx scripts/purge-test-data.ts",
     "catalog:series": "tsx scripts/fetch-series.ts",
-    "catalog:synopses": "tsx scripts/fetch-synopses.ts"
+    "catalog:synopses": "tsx scripts/fetch-synopses.ts",
+    "purge:guests": "tsx scripts/purge-guests.ts",
+    "verify:guest": "tsx scripts/verify-guest.ts",
+    "feedback": "tsx scripts/feedback.ts"
   },
   "private": true
 }

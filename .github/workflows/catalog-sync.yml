@@ -74,6 +74,17 @@ jobs:
         if: ${{ contains(inputs.countries || 'GB,US', 'US') }}
         run: npm run catalog:sync -- --country=US --max-requests=40 ${{ inputs.no-finish && '--no-finish' || '' }}
 
+      # Guests nobody came back to. Anonymous users have no automatic cleanup — Supabase
+      # says so plainly — so something has to do it, and this is the only job that already
+      # runs every night with the secret key.
+      #
+      # It rides here rather than in its own workflow so there is one scheduled thing to
+      # watch, and `continue-on-error` because a failed sweep must never mark the catalog
+      # sync as broken. It deletes nothing that has been used in the last 30 days.
+      - name: Sweep idle guests
+        continue-on-error: true
+        run: npm run purge:guests -- --days=30 --confirm
+
       - name: Fail the run if either country did not finish
         if: ${{ steps.gb.outcome == 'failure' || steps.us.outcome == 'failure' }}
         run: |

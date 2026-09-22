@@ -22,7 +22,7 @@ import { ServiceGrid } from '@/ui/ServiceGrid';
  */
 export default function ServicesScreen() {
   const router = useRouter();
-  const { session, profile, refresh } = useAuth();
+  const { session, profile, refresh, isGuest } = useAuth();
 
   const [services, setServices] = useState<Service[]>([]);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -62,6 +62,7 @@ export default function ServicesScreen() {
 
   return (
     <FormStep
+      card
       title="About you"
       backTo="/country"
       /*
@@ -88,8 +89,13 @@ export default function ServicesScreen() {
         // PUSH to /seen rather than replace, so its back chevron returns here — the same
         // reason country pushes to services. `/seen` then REPLACES with /ready, which is
         // what keeps the finished flow out of the back stack.
+        //
+        // A GUEST SKIPS /seen. Marking a movie as already seen writes `user_movie`, which
+        // is the library — the boundary an account buys. The policies added with guest
+        // accounts refuse those writes outright, so sending a guest to that grid would
+        // offer them a screen where every tap fails.
         if (none) router.replace('/');
-        else router.push('/seen');
+        else router.push(isGuest ? '/ready' : '/seen');
       }}
     >
       <ServiceGrid services={services} chosen={chosen} onToggle={(id) => void toggle(id)} />

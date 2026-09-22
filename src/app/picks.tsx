@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -16,6 +16,7 @@ import Animated, {
   Extrapolation,
   interpolate,
   runOnJS,
+  runOnUI,
   useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
@@ -27,6 +28,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/lib/auth';
+import { clearPickRating, ratePick, type PickVerdict } from '@/lib/quiz';
+import { AccountPrompt, type PromptReason } from '@/ui/AccountPrompt';
+import { useDesktop } from '@/lib/desktop';
 import { humanError } from '@/lib/errors';
 import { markWatched } from '@/lib/library';
 import { takePendingSet } from '@/lib/pending-quiz';
@@ -36,7 +40,15 @@ import { wholeSentences } from '@/lib/text';
 import { clearPending, markPending, suppress } from '@/lib/watching';
 import type { Suggestion } from '@/quiz/session';
 import { brand, ground } from '@/theme/colors';
-import { BanCircleIcon, CheckCircleIcon, CloseIcon, ShuffleIcon } from '@/ui/icons';
+import {
+  BanCircleIcon,
+  CheckCircleIcon,
+  ChevronLeftIcon,
+  CloseIcon,
+  ShuffleIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+} from '@/ui/icons';
 import { CouchMark } from '@/ui/CouchMark';
 import { Toast, useToast } from '@/ui/Toast';
 
@@ -84,6 +96,7 @@ async function withBranding(suggestions: Suggestion[]): Promise<Pick[]> {
   );
   return suggestions.map((s) => ({
     id: s.id,
+    serviceId: s.service_id ?? null,
     title: s.title,
     poster_url: s.poster_url,
     overview: s.overview,
@@ -96,6 +109,8 @@ async function withBranding(suggestions: Suggestion[]): Promise<Pick[]> {
 
 type Pick = {
   id: string;
+  /** Which service it is on. Kept so the account sheet can look up the deep link. */
+  serviceId: string | null;
   title: string;
   poster_url: string | null;
   overview: string | null;
@@ -122,6 +137,26 @@ function runtimeLabel(minutes: number | null): string | null {
  */
 const POSTER_RATIO = 1.4;
 const GAP = 16;
+
+/**
+ * Desktop. Adam's rules for a browser: no swiping, arrows move the carousel, and a movie
+ * shows either side of the centred one so the screen is not half empty.
+ *
+ * ⚠ THE STRIP DOES NOT TRAVEL HERE. All three cards sit in one centred row and the arrows
+ * move which one is lit — the phone's translating strip leaves a bare half-screen on the
+ * first and last card, which is exactly what Adam objected to. The Card's own scale and
+ * opacity still say which is active, so nothing else changes.
+ */
+const DESK_GAP = 28;
+const DESK_COLUMN = 640;
+/**
+ * Header, dots, identity and the red button. The card takes what is left of the window,
+ * so the poster, the title and "Watch tonight" are always above the fold; the plot and
+ * the why panel are what you scroll for.
+ */
+const DESK_CHROME = 346;
+const DESK_CARD_MAX = 320;
+const DESK_CARD_MIN = 210;
 
 /** Settles without overshoot. A carousel that bounces past the card reads as loose. */
 const SPRING = { damping: 20, stiffness: 200, mass: 0.5 } as const;
@@ -200,6 +235,41 @@ function PosterFallback({ title, year }: { title: string; year: number | null })
         {title}
       </Text>
     </View>
+  );
+}
+
+/**
+ * The desktop carousel's control. A filled disc rather than a bare chevron: at narrower
+ * widths it sits over the dimmed neighbouring poster, and a plain glyph on artwork is a
+ * glyph nobody can see.
+ */
+function Arrow({
+  side,
+  disabled,
+  onPress,
+}: {
+  side: 'left' | 'right';
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={side === 'left' ? 'Previous movie' : 'Next movie'}
+      aria-disabled={disabled}
+      style={({ pressed }) => [
+        styles.arrow,
+        side === 'left' ? styles.arrowLeft : styles.arrowRight,
+        disabled && styles.arrowOff,
+        pressed && !disabled && styles.closePressed,
+      ]}
+    >
+      <View style={side === 'right' ? styles.arrowFlip : undefined}>
+        <ChevronLeftIcon size={26} color="#fff" />
+      </View>
+    </Pressable>
   );
 }
 
@@ -293,9 +363,10 @@ function Card({
 export default function Picks() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
-  const { session } = useAuth();
+  const desktop = useDesktop();
+  const { session, isGuest } = useAuth();
 
   const userId = session?.user.id ?? null;
 
@@ -306,6 +377,21 @@ export default function Picks() {
   const [error, setError] = useState<string | null>(null);
   const [shuffling, setShuffling] = useState(false);
   const [committing, setCommitting] = useState(false);
+  /**
+   * Which account-only action a guest just reached for, or null. All three write saved
+   * state that changes future picks, which is the boundary an account buys — so all three
+   * ask for one here rather than failing at the database.
+   */
+  const [prompt, setPrompt] = useState<PromptReason | null>(null);
+  /**
+   * What the user thought of each pick, keyed by movie id. Local so the icon answers the
+   * tap immediately; the row it writes is the record.
+   *
+   * Keyed by movie rather than by card position, because refreshing replaces the three
+   * movies under the same session and a positional key would carry a verdict across to a
+   * film it was never about.
+   */
+  const [ratings, setRatings] = useState<Record<string, PickVerdict>>({});
   const [acting, setActing] = useState(false);
   const { toast, announce } = useToast();
 
@@ -339,8 +425,26 @@ export default function Picks() {
   // Wider card, and the height follows from POSTER_RATIO. The ceiling is the peeking
   // neighbours: at 0.72 about 38pt of the next poster still shows either side, which is
   // the only thing saying there are three of these.
-  const cardWidth = Math.min(width * 0.72, 300);
-  const stride = cardWidth + GAP;
+  // Bounded by BOTH the window's height and what three across plus the arrows can take.
+  const deskRow = (width - 2 * (40 + 48 + 16) - 2 * DESK_GAP) / 3;
+  /**
+   * Four controls on one row, within the screen's 20pt gutters.
+   *
+   * 92 was a fixed column when there were two of them. Four at 92 is 368pt against the
+   * 353 an iPhone 15 leaves and the 335 an SE does, so the row would have run off the edge
+   * — min() holds the original pitch on anything wide enough and tightens it below that.
+   */
+  const actionPitch = Math.min(92, (width - 40) / 4);
+
+  const cardWidth = desktop
+    ? Math.min(
+        DESK_CARD_MAX,
+        Math.max(DESK_CARD_MIN, Math.min((height - DESK_CHROME) / POSTER_RATIO, deskRow)),
+      )
+    : Math.min(width * 0.72, 300);
+  const gap = desktop ? DESK_GAP : GAP;
+  const stride = cardWidth + gap;
+  const column = Math.min(DESK_COLUMN, width - 80);
   const sidePad = (width - cardWidth) / 2;
   const count = picks.length;
 
@@ -504,6 +608,7 @@ export default function Picks() {
       quiet = setTimeout(close, WHEEL_QUIET_MS);
     };
 
+    if (desktop) return;
     node.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       node.removeEventListener('wheel', onWheel);
@@ -512,7 +617,34 @@ export default function Picks() {
     // Deliberately empty of anything that changes per render. index and position are
     // useSharedValue handles, which are stable for the life of the component; everything
     // else the handler needs is read from `live` at the moment an event arrives.
-  }, [index, position]);
+  }, [index, position, desktop]);
+
+  /**
+   * Desktop: the arrows, and the arrow keys, are the only way the carousel moves. Adam's
+   * call — a browser is not a touch screen, so there is no swipe to discover here.
+   */
+  const step = useCallback(
+    (delta: number) => {
+      const next = Math.max(0, Math.min(active + delta, count - 1));
+      // Through the same module-level worklet the swipe settles with, rather than writing
+      // the shared values from here: one way of moving this carousel, not two.
+      runOnUI(settleTo)(index, position, next, count, !reduceMotion);
+      setActive(next);
+    },
+    [active, count, index, position, reduceMotion],
+  );
+
+  useEffect(() => {
+    if (!desktop || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [desktop, step]);
 
   // The dots follow the real position, so they turn over as the card passes the halfway
   // mark rather than waiting for it to land.
@@ -606,6 +738,12 @@ export default function Picks() {
   async function watchTonight() {
     const pick = picks[active];
     if (!userId || !pick || committing) return;
+    // A guest can still WATCH it — the sheet offers the provider link. What needs an
+    // account is the app remembering that they did.
+    if (isGuest) {
+      setPrompt('watch');
+      return;
+    }
     setCommitting(true);
     try {
       // Clear first: if this write fails the user is left with the old commitment, which
@@ -658,6 +796,36 @@ export default function Picks() {
   }
 
   /**
+   * "Was this a good suggestion?" — feedback on the PICK, not on the movie.
+   *
+   * ⚠ DELIBERATELY NOT GATED ON `dismissed`, unlike the two controls beside it. Whether the
+   * app chose well is still answerable after you have said you have seen it — arguably it
+   * is only then that you can answer it. So these stay lit and tappable while the card
+   * greys, and they never dim.
+   *
+   * Tapping the verdict you already gave takes it back. The state goes in first so the icon
+   * answers the finger, and a failed write puts it back and says so — through the toast,
+   * never `setError`, which is only rendered while status !== 'ready' and would be
+   * invisible here.
+   */
+  async function rate(verdict: PickVerdict) {
+    const pick = picks[active];
+    if (!userId || !pick || !sessionId) return;
+
+    const previous = ratings[pick.id];
+    const next = previous === verdict ? undefined : verdict;
+    setRatings((r) => ({ ...r, [pick.id]: next as PickVerdict }));
+
+    try {
+      if (next) await ratePick({ userId, sessionId, movieId: pick.id, verdict: next });
+      else await clearPickRating({ userId, sessionId, movieId: pick.id });
+    } catch (e) {
+      setRatings((r) => ({ ...r, [pick.id]: previous as PickVerdict }));
+      announce(humanError(e, 'Could not save that. Try again.'), pick.poster_url);
+    }
+  }
+
+  /**
    * "Seen it" and "Not for me" — the two ways of saying not this one.
    *
    * The write lands immediately rather than being held until the set is finished. Someone
@@ -667,6 +835,10 @@ export default function Picks() {
   async function dismiss(kind: Dismissal) {
     const pick = picks[active];
     if (!userId || !pick || acting || dismissed[pick.id]) return;
+    if (isGuest) {
+      setPrompt(kind === 'watched' ? 'seen' : 'dislike');
+      return;
+    }
     setActing(true);
     try {
       if (kind === 'watched') {
@@ -725,7 +897,7 @@ export default function Picks() {
         no picks-shaped hole to pop back into, and a stale quiz should not be reachable by
         the browser's back button afterwards.
       */}
-      <View style={styles.header}>
+      <View style={[styles.header, desktop && { width: column, alignSelf: 'center', paddingHorizontal: 0 }]}>
         {/*
           REFRESHES THE PICKS — three others under the same answers, Flow 1 6a-6c. It is
           NOT "start over"; that sends the user back to the questions and is a different
@@ -812,24 +984,56 @@ export default function Picks() {
             The browser then scrolls the document out from under the carousel — which is
             the old ScrollView's bug arriving by a different door. */}
         <View ref={band} style={[styles.band, { height: cardWidth * POSTER_RATIO }]}>
-        <GestureDetector gesture={pan}>
-          <Animated.View
-            style={[styles.strip, { paddingHorizontal: sidePad, gap: GAP }, strip]}
-          >
-            {picks.map((pick, i) => (
-              <Card
-                key={pick.id}
-                pick={pick}
-                index={i}
-                position={position}
-                stride={stride}
-                width={cardWidth}
-                reduceMotion={reduceMotion}
-                dismissedAs={dismissed[pick.id]}
-              />
-            ))}
-          </Animated.View>
-        </GestureDetector>
+        {(() => {
+          const cards = desktop ? (
+            <View style={[styles.strip, styles.stripStill, { gap }]}>
+              {picks.map((pick, i) => (
+                <Card
+                  key={pick.id}
+                  pick={pick}
+                  index={i}
+                  position={position}
+                  stride={stride}
+                  width={cardWidth}
+                  reduceMotion={reduceMotion}
+                  dismissedAs={dismissed[pick.id]}
+                />
+              ))}
+            </View>
+          ) : (
+            <Animated.View style={[styles.strip, { paddingHorizontal: sidePad, gap }, strip]}>
+              {picks.map((pick, i) => (
+                <Card
+                  key={pick.id}
+                  pick={pick}
+                  index={i}
+                  position={position}
+                  stride={stride}
+                  width={cardWidth}
+                  reduceMotion={reduceMotion}
+                  dismissedAs={dismissed[pick.id]}
+                />
+              ))}
+            </Animated.View>
+          );
+          // No GestureDetector at all on desktop: there is nothing to swipe with.
+          return desktop ? cards : <GestureDetector gesture={pan}>{cards}</GestureDetector>;
+        })()}
+
+        {desktop ? (
+          <>
+            <Arrow
+              side="left"
+              disabled={active === 0}
+              onPress={() => step(-1)}
+            />
+            <Arrow
+              side="right"
+              disabled={active >= count - 1}
+              onPress={() => step(1)}
+            />
+          </>
+        ) : null}
       </View>
 
       <View style={styles.dots}>
@@ -850,7 +1054,7 @@ export default function Picks() {
         falls back to its name as text where it does not. No emoji, no invented mark.
       */}
       {picks[active] ? (
-        <View style={styles.details}>
+        <View style={[styles.details, desktop && { width: column, alignSelf: 'center', paddingHorizontal: 0 }]}>
           {picks[active].service ? (
             picks[active].service.logoUrl ? (
               <Image
@@ -925,10 +1129,11 @@ export default function Picks() {
               onPress={() => dismiss('watched')}
               disabled={acting || activeDismissed !== undefined}
               accessibilityRole="button"
-              accessibilityState={{ selected: activeDismissed === 'watched' }}
+              aria-selected={activeDismissed === 'watched'}
               accessibilityLabel="Seen it"
               style={({ pressed }) => [
                 styles.action,
+                { width: actionPitch },
                 pressed && styles.actionPressed,
                 // Dimmed only when the OTHER answer was the one given. The chosen one
                 // stays at full strength — it is the state of the card now, not a
@@ -946,16 +1151,52 @@ export default function Picks() {
               onPress={() => dismiss('disliked')}
               disabled={acting || activeDismissed !== undefined}
               accessibilityRole="button"
-              accessibilityState={{ selected: activeDismissed === 'disliked' }}
+              aria-selected={activeDismissed === 'disliked'}
               accessibilityLabel="Not for me"
               style={({ pressed }) => [
                 styles.action,
+                { width: actionPitch },
                 pressed && styles.actionPressed,
                 activeDismissed && activeDismissed !== 'disliked' && styles.actionOff,
               ]}
             >
               <BanCircleIcon size={26} color="#fff" filled={activeDismissed === 'disliked'} />
               <Text style={styles.actionLabel}>Not for me</Text>
+            </Pressable>
+
+            {/*
+              The two verdicts. They record what the user thought of the SUGGESTION and
+              change nothing about what comes next — see ratePick(). They sit in this row
+              rather than by the why line at Adam's instruction.
+            */}
+            <Pressable
+              onPress={() => void rate('good')}
+              accessibilityRole="button"
+              aria-selected={ratings[picks[active].id] === 'good'}
+              accessibilityLabel="Good pick"
+              style={({ pressed }) => [
+                styles.action,
+                { width: actionPitch },
+                pressed && styles.actionPressed,
+              ]}
+            >
+              <ThumbsUpIcon size={26} color="#fff" filled={ratings[picks[active].id] === 'good'} />
+              <Text style={styles.actionLabel}>Good pick</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => void rate('bad')}
+              accessibilityRole="button"
+              aria-selected={ratings[picks[active].id] === 'bad'}
+              accessibilityLabel="Bad pick"
+              style={({ pressed }) => [
+                styles.action,
+                { width: actionPitch },
+                pressed && styles.actionPressed,
+              ]}
+            >
+              <ThumbsDownIcon size={26} color="#fff" filled={ratings[picks[active].id] === 'bad'} />
+              <Text style={styles.actionLabel}>Bad pick</Text>
             </Pressable>
           </View>
 
@@ -1011,6 +1252,20 @@ export default function Picks() {
         this screen, so it sits closer to the bottom than the app shell's does.
       */}
       <Toast toast={toast} bottom={insets.bottom + 24} />
+
+      <AccountPrompt
+        reason={prompt}
+        movie={
+          picks[active]
+            ? {
+                id: picks[active].id,
+                serviceId: picks[active].serviceId,
+                serviceName: picks[active].service?.name ?? null,
+              }
+            : null
+        }
+        onClose={() => setPrompt(null)}
+      />
     </View>
   );
 }
@@ -1043,8 +1298,27 @@ const styles = StyleSheet.create({
   // "Create account"'s type exactly, which is what every header in the app is set in.
   title: { color: '#fff', fontSize: 17, fontWeight: '600' },
 
-  band: { overflow: 'hidden' },
+  band: { overflow: 'hidden', justifyContent: 'center' },
+  arrow: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -24,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(18,18,18,0.72)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  arrowLeft: { left: 40 },
+  arrowRight: { right: 40 },
+  arrowFlip: { transform: [{ rotate: '180deg' }] },
+  arrowOff: { opacity: 0.25 },
   strip: { flexDirection: 'row', alignItems: 'center' },
+  // Desktop: one centred row that never moves. See the note on DESK_GAP.
+  stripStill: { justifyContent: 'center', flexGrow: 1 },
   card: { borderRadius: 18, overflow: 'hidden', backgroundColor: '#1A1A1A' },
 
   // The title block sits where a poster's does: bottom-left, generous margin, nothing
@@ -1114,7 +1388,8 @@ const styles = StyleSheet.create({
   // tighter than anything else on the screen. This puts it roughly where the button's own
   // top edge was, so the block does not collapse upward when a card is dismissed.
   actionsAlone: { marginTop: 30 },
-  action: { width: 92, alignItems: 'center', gap: 7, paddingVertical: 4 },
+  // Width is set per render — see actionPitch. Four controls no longer fit a fixed 92.
+  action: { alignItems: 'center', gap: 7, paddingVertical: 4 },
   // The answer NOT given. Dim enough to read as unavailable, not so dim it disappears.
   actionOff: { opacity: 0.3 },
   actionPressed: { opacity: 0.6 },

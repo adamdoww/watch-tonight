@@ -1,15 +1,26 @@
 import Constants from 'expo-constants';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Linking,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { changeCountry, deleteAccount } from '@/lib/account';
 import { adPrivacyOptionsRequired, showAdPrivacyOptions } from '@/lib/ads';
 import { useAuth } from '@/lib/auth';
 import { countryName } from '@/lib/countries';
+import { desktopGutter, useDesktop } from '@/lib/desktop';
 import { humanError } from '@/lib/errors';
+import { beginConversion } from '@/lib/guest';
 import {
   addService,
   currentServices,
@@ -103,16 +114,69 @@ const PAGE = 20;
  */
 const topPad = (top: number) => Math.max(top + 16, 40);
 
+/**
+ * Desktop: a settings column held to a readable width and centred on the page, rather than
+ * stretching a row label and its value 1,100px apart. Adam's call over an earlier version
+ * that aligned it to the left content edge: information should not sit off to one side.
+ */
+const DESK_COLUMN = 720;
+const DESK_TOP = 28;
+
 export default function Profile() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { profile, session, setupComplete, refresh, signOut } = useAuth();
+  const desktop = useDesktop();
+  const { width } = useWindowDimensions();
+  const gutter = desktopGutter(width);
+  const { profile, session, setupComplete, refresh, signOut, isGuest } = useAuth();
   const { toast, announce } = useToast();
 
   const userId = session?.user.id ?? null;
   const email = session?.user.email ?? '';
   const meta = session?.user.user_metadata as { name?: string; full_name?: string } | undefined;
-  const name = profile?.name ?? meta?.name ?? meta?.full_name ?? '';
+  const name = isGuest ? 'Guest' : profile?.name ?? meta?.name ?? meta?.full_name ?? '';
+
+  const pathname = usePathname();
+
+  /**
+   * ⚠ DEVELOPMENT ONLY, AND THE GUARD IS WHAT MAKES IT SAFE TO EXIST.
+   *
+   * A guest has no way out of being one, deliberately: signing out would abandon the
+   * anonymous session holding their country, services and history with no credentials
+   * anywhere that could get it back. That is right for a real user and useless for testing
+   * — there is no way back to the welcome screen without clearing site data, and on a
+   * device there is no way at all short of deleting the app.
+   *
+   * So the row exists only under `__DEV__`, which is FALSE in a Release build. It is
+   * additionally gated on being a guest, so it can never be the button that deletes Adam's
+   * own account by a mis-tap.
+   *
+   * It reuses `deleteAccount()` rather than adding a second way to destroy a user: that
+   * function takes the id from the verified token, clears every cascade, and ends with a
+   * local signOut — which is required, not tidiness, because a token for a deleted user
+   * still looks valid to the client and every call would 401 behind a screen that believes
+   * it is signed in.
+   */
+  async function resetGuest() {
+    try {
+      await deleteAccount();
+    } catch (e) {
+      announce(humanError(e, 'Could not reset. Check your connection.'));
+    }
+  }
+
+  /**
+   * A guest setting off to make an account, or to sign into one they already have.
+   *
+   * Both go through `beginConversion` so the country and services they chose as a guest
+   * travel with them — and so the anonymous account they leave behind is retired rather
+   * than left for the nightly sweep.
+   */
+  async function toAccount(mode?: 'login') {
+    const user = session?.user;
+    if (user) await beginConversion(user, pathname);
+    router.push(mode === 'login' ? { pathname: '/email', params: { mode } } : '/email');
+  }
 
   const [countryCodes, setCountryCodes] = useState<string[]>([]);
   const [picking, setPicking] = useState(false);
@@ -216,10 +280,16 @@ export default function Profile() {
       <ScrollView
         contentContainerStyle={[
           styles.body,
-          { paddingTop: topPad(insets.top), paddingBottom: insets.bottom + TAB_CLEARANCE },
+          desktop
+            ? {
+                paddingTop: DESK_TOP,
+                paddingBottom: 64,
+                paddingHorizontal: Math.max(gutter, (width - DESK_COLUMN) / 2),
+              }
+            : { paddingTop: topPad(insets.top), paddingBottom: insets.bottom + TAB_CLEARANCE },
         ]}
       >
-        <Text accessibilityRole="header" style={styles.screenTitle}>
+        <Text accessibilityRole="header" style={[styles.screenTitle, desktop && desk.screenTitle]}>
           Profile
         </Text>
 
@@ -241,8 +311,10 @@ export default function Profile() {
                 {name}
               </Text>
             ) : null}
+            {/* A guest has no email. Saying what they are instead keeps the block from
+                collapsing to a single word with an empty line under it. */}
             <Text style={styles.email} numberOfLines={1}>
-              {email}
+              {isGuest ? 'No account yet' : email}
             </Text>
           </View>
         </View>
@@ -277,7 +349,41 @@ export default function Profile() {
           </>
         )}
 
-        {hasPassword ? (
+        {isGuest ? (
+          <>
+            <SectionHeader>Account</SectionHeader>
+            {/*
+              The whole of what an account buys, in one line, on the screen where someone
+              has gone looking for their settings. Both rows go through beginConversion so
+              the country and services chosen as a guest travel to the new account.
+            */}
+            {/*
+              THE ONE FILLED BUTTON ON THIS SCREEN, and the only thing here that is not a
+              row. Adam's call, 2026-09-22: as a row among rows it read as one more setting,
+              when it is the single thing a guest came to this screen to do.
+
+              It keeps the gutter rather than pulling out to the page edge like the rows
+              above it — a full-bleed pill would read as a bar across the screen, and the
+              20pt inset is what makes it a button sitting on the ground.
+            */}
+            <Pressable
+              onPress={() => void toAccount()}
+              accessibilityRole="button"
+              accessibilityLabel="Create account"
+              style={({ pressed }) => [styles.createAccount, pressed && styles.pressed]}
+            >
+              <Text style={styles.createAccountLabel}>Create account</Text>
+            </Pressable>
+            {/* A padlock, not the sign-out arrow: the arrow means leaving, and this row
+                is the way IN. The padlock is unused elsewhere in a guest's Profile, so
+                nothing on this screen carries the same drawing twice. */}
+            <Row
+              icon={<LockIcon size={25} color={ICON} />}
+              label="Log in"
+              onPress={() => void toAccount('login')}
+            />
+          </>
+        ) : hasPassword ? (
           <>
             <SectionHeader>Account</SectionHeader>
             <Row
@@ -340,21 +446,44 @@ export default function Profile() {
           Apart, under no header, exactly as the reference leaves Sign Out. Neither takes a
           chevron: a chevron promises another screen, and these are things that happen.
         */}
-        <View style={styles.exit}>
-          <Row
-            icon={<SignOutIcon size={25} color={ICON} />}
-            label="Sign out"
-            leads="nowhere"
-            onPress={() => void signOut()}
-          />
-          <Row
-            icon={<TrashIcon size={25} color={brand.primary} />}
-            label="Delete account"
-            tone="destructive"
-            leads="nowhere"
-            onPress={() => setConfirmingDelete(true)}
-          />
-        </View>
+        {__DEV__ && isGuest ? (
+          <View style={styles.exit}>
+            <Row
+              icon={<TrashIcon size={25} color={brand.primary} />}
+              label="Reset guest (dev only)"
+              value="Back to welcome"
+              tone="destructive"
+              leads="nowhere"
+              onPress={() => void resetGuest()}
+            />
+          </View>
+        ) : null}
+
+        {/*
+          ⚠ NEITHER OF THESE IS SHOWN TO A GUEST, and both for the same reason: there is no
+          account behind them. "Sign out" would abandon the anonymous session that holds
+          their country, services and history, with no credentials anywhere that could ever
+          get it back — a one-tap, irreversible loss wearing the label of the most routine
+          control on the screen. "Delete account" would offer to destroy something they were
+          never told they had. The guest rows above are what this space is for instead.
+        */}
+        {isGuest ? null : (
+          <View style={styles.exit}>
+            <Row
+              icon={<SignOutIcon size={25} color={ICON} />}
+              label="Sign out"
+              leads="nowhere"
+              onPress={() => void signOut()}
+            />
+            <Row
+              icon={<TrashIcon size={25} color={brand.primary} />}
+              label="Delete account"
+              tone="destructive"
+              leads="nowhere"
+              onPress={() => setConfirmingDelete(true)}
+            />
+          </View>
+        )}
 
         <View style={styles.footer}>
           <CouchMark size={32} color="rgba(255,255,255,0.22)" />
@@ -509,6 +638,7 @@ function ServicesSheet({
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const desktop = useDesktop();
   const [services, setServices] = useState<Service[]>([]);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -543,37 +673,50 @@ function ServicesSheet({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.sheetRoot, { paddingTop: topPad(insets.top) }]}>
-        <View style={styles.sheetHeader}>
-          <Text accessibilityRole="header" style={styles.sheetTitle}>
-            Streaming services
-          </Text>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Done"
-            hitSlop={16}
-            style={({ pressed }) => [styles.done, pressed && styles.pressed]}
-          >
-            <Text style={styles.doneLabel}>Done</Text>
-          </Pressable>
-        </View>
-
-        {/*
-          The padding lives HERE, on the content, not on the ScrollView's frame — see the
-          note on `sheetRoot`. Moving it back up clips the checkmark again.
-        */}
-        <ScrollView
-          contentContainerStyle={[styles.sheetBody, { paddingBottom: insets.bottom + 24 }]}
+    <Modal
+      visible={visible}
+      animationType={desktop ? 'fade' : 'slide'}
+      transparent={desktop}
+      onRequestClose={onClose}
+    >
+      <View style={desktop ? desk.overlay : styles.fill}>
+        <View
+          style={[
+            styles.sheetRoot,
+            desktop ? desk.servicesDialog : { paddingTop: topPad(insets.top) },
+          ]}
         >
-          <ServiceGrid services={services} chosen={chosen} onToggle={(id) => void toggle(id)} />
-          {error ? (
-            <Text accessibilityLiveRegion="polite" style={styles.sheetError}>
-              {error}
+          <View style={styles.sheetHeader}>
+            <Text accessibilityRole="header" style={styles.sheetTitle}>
+              Streaming services
             </Text>
-          ) : null}
-        </ScrollView>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Done"
+              hitSlop={16}
+              style={({ pressed }) => [styles.done, pressed && styles.pressed]}
+            >
+              <Text style={styles.doneLabel}>Done</Text>
+            </Pressable>
+          </View>
+
+          {/*
+            The padding lives HERE, on the content, not on the ScrollView's frame — see the
+            note on `sheetRoot`. Moving it back up clips the checkmark again.
+          */}
+          <ScrollView
+            style={desktop ? desk.dialogScroll : undefined}
+            contentContainerStyle={[styles.sheetBody, { paddingBottom: insets.bottom + 24 }]}
+          >
+            <ServiceGrid services={services} chosen={chosen} onToggle={(id) => void toggle(id)} />
+            {error ? (
+              <Text accessibilityLiveRegion="polite" style={styles.sheetError}>
+                {error}
+              </Text>
+            ) : null}
+          </ScrollView>
+        </View>
       </View>
     </Modal>
   );
@@ -608,6 +751,7 @@ const CONFIRM_WORD = 'DELETE';
  */
 function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const insets = useSafeAreaInsets();
+  const desktop = useDesktop();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -635,9 +779,16 @@ function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onClose: (
   }
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
-      <View style={styles.scrim}>
-        <View style={[styles.panel, { paddingBottom: insets.bottom + 20 }]}>
+    <Modal
+      visible={visible}
+      animationType={desktop ? 'fade' : 'slide'}
+      transparent
+      onRequestClose={close}
+    >
+      <View style={[styles.scrim, desktop && desk.scrim]}>
+        <View
+          style={[styles.panel, desktop ? desk.panel : { paddingBottom: insets.bottom + 20 }]}
+        >
           <Text accessibilityRole="header" style={styles.panelTitle}>
             Delete your account?
           </Text>
@@ -696,6 +847,7 @@ function DeleteAccountSheet({ visible, onClose }: { visible: boolean; onClose: (
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ground },
+  fill: { flex: 1 },
   body: { paddingHorizontal: PAGE },
 
   screenTitle: {
@@ -830,4 +982,47 @@ const styles = StyleSheet.create({
   cancel: { alignSelf: 'center', paddingVertical: 14, paddingHorizontal: 24, marginTop: 4 },
   cancelLabel: { color: 'rgba(255,255,255,0.62)', fontSize: 15, fontWeight: '600' },
   pressed: { opacity: 0.75 },
+
+  createAccount: {
+    height: 54,
+    borderRadius: 27,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: brand.primary,
+    marginTop: 10,
+    marginBottom: 6,
+  },
+  createAccountLabel: { color: brand.onPrimary, fontSize: 16, fontWeight: '700' },
+});
+
+const desk = StyleSheet.create({
+  screenTitle: {
+    textAlign: 'left',
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.8,
+    marginBottom: 32,
+  },
+  overlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  // Longhands, not `flex`: sheetRoot's `flex: 1` would otherwise leave a 0% basis on web
+  // and collapse the dialog to its padding — the country picker's bug.
+  servicesDialog: {
+    flexGrow: 0,
+    flexShrink: 1,
+    flexBasis: 'auto',
+    width: 560,
+    maxHeight: '85%',
+    paddingTop: 24,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  dialogScroll: { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' },
+  scrim: { justifyContent: 'center', alignItems: 'center' },
+  panel: { width: 460, borderRadius: 20, paddingBottom: 24 },
 });

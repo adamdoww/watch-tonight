@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { conversionPending, GuestConversion } from '@/lib/guest';
 import { rememberRecoveryLink } from '@/lib/recovery-link';
 
 SplashScreen.preventAutoHideAsync();
@@ -45,8 +46,18 @@ const SETUP_SCREENS = ['create', 'birthdate', 'country', 'services', 'seen', 're
  */
 const UNGATED_ROOT_SCREENS = ['reset-password'];
 
+/**
+ * The account screens a GUEST may stand on, even though a guest is signed in.
+ *
+ * A guest has a session, so without this the gate sweeps them into the app the moment they
+ * open the screens that would turn them into an account — which is every route out of
+ * being a guest. 'welcome' is deliberately not here: a guest who lands on it is already
+ * past it, and the way to make an account is offered inside the app.
+ */
+const GUEST_ACCOUNT_SCREENS = ['email', 'name', 'create', 'signin'];
+
 function Gate() {
-  const { stage, profile, justSignedIn, clearJustSignedIn } = useAuth();
+  const { stage, profile, justSignedIn, clearJustSignedIn, isGuest } = useAuth();
   const segments = useSegments();
   const pathname = usePathname();
   const router = useRouter();
@@ -62,7 +73,7 @@ function Gate() {
   } else if (stage === 'signed-out') {
     if (!inOnboarding || !SIGNED_OUT_SCREENS.includes(screen)) target = '/welcome';
   } else if (stage === 'signed-in') {
-    if (justSignedIn && !profile) {
+    if (justSignedIn && !profile && !conversionPending()) {
       // A sign-in that produced no profile row is a brand new account, so it goes
       // straight to the setup questions. This lives here, keyed on the sign-in event,
       // rather than inside any one provider's code — which is what makes it apply to
@@ -71,8 +82,17 @@ function Gate() {
       //
       // Someone who merely reopened the app is not sent here: that raises
       // INITIAL_SESSION, not SIGNED_IN, and they get the app plus the unfinished alert.
+      //
+      // A guest converting to an account is the one sign-in that must NOT come here: they
+      // answered these questions already, and `conversionPending()` is what says so. The
+      // new account has no profile row yet for exactly the same reason a new account never
+      // does, so the row alone cannot tell the two apart.
       target = '/country';
-    } else if (inOnboarding && !SETUP_SCREENS.includes(screen)) {
+    } else if (
+      inOnboarding &&
+      !SETUP_SCREENS.includes(screen) &&
+      !(isGuest && GUEST_ACCOUNT_SCREENS.includes(screen))
+    ) {
       // Signed in: the app, or the setup flow. The account screens are behind them.
       target = '/';
     }
@@ -144,6 +164,7 @@ export default function RootLayout() {
             <Stack.Screen name="loading" options={{ gestureEnabled: false }} />
           </Stack>
           <Gate />
+          <GuestConversion />
         </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

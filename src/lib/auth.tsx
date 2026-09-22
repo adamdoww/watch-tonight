@@ -1,17 +1,27 @@
-import type { Session } from '@supabase/supabase-js';
+import type { Session, User } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { supabase } from './supabase';
 
 export type Profile = {
   id: string;
-  name: string;
-  email: string;
+  /** Null for a guest: there was nobody to name when the row was written. */
+  name: string | null;
+  /** Null for a guest. NEVER '' — production has a unique index on this column. */
+  email: string | null;
   country_code: string;
 };
 
 /** Signed in or not. Nothing more: being signed in is what grants access to the app. */
 export type Stage = 'loading' | 'signed-out' | 'signed-in';
+
+/**
+ * Whether this is a guest — a Supabase anonymous user, signed in with no account behind
+ * them. Lives here rather than in `lib/guest.tsx` so that module can depend on this one
+ * without the two importing each other; it is a fact about the session either way.
+ */
+export const isGuestUser = (user: User | null | undefined): boolean =>
+  user?.is_anonymous === true;
 
 type AuthValue = {
   stage: Stage;
@@ -26,6 +36,12 @@ type AuthValue = {
   justSignedIn: boolean;
   /** Call once the sign-in has been acted on, so it does not fire twice. */
   clearJustSignedIn: () => void;
+  /**
+   * A guest: signed in, with no account. They get the quiz and the picks; the library is
+   * the boundary. Read off the JWT rather than tracked separately, so it cannot drift from
+   * what the database will actually allow.
+   */
+  isGuest: boolean;
   /**
    * Whether they finished telling us about themselves — country chosen and at least one
    * service picked. Incomplete does NOT block the app: they get in, and the app shows
@@ -133,6 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     justSignedIn,
     clearJustSignedIn: () => setJustSignedIn(false),
+    isGuest: isGuestUser(session?.user),
     setupComplete,
     /**
      * Reads the session back from the client rather than trusting the id captured at

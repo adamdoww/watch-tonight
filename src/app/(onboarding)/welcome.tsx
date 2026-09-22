@@ -6,12 +6,15 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppleSignInCancelled, isAppleAvailable, signInWithApple } from '@/lib/apple';
+import { useDesktop } from '@/lib/desktop';
 import { humanError } from '@/lib/errors';
+import { continueAsGuest } from '@/lib/guest';
 import { isGoogleEnabled, signInWithGoogle } from '@/lib/google';
 import { brand } from '@/theme/colors';
 import { AppleMark } from '@/ui/AppleMark';
 import { GoogleMark } from '@/ui/GoogleMark';
 import { CouchMark } from '@/ui/CouchMark';
+import { Landing } from '@/ui/Landing';
 import { PosterWall } from '@/ui/PosterWall';
 import { ProgressiveBlur } from '@/ui/ProgressiveBlur';
 
@@ -29,6 +32,8 @@ export default function Welcome() {
   const [googleReady, setGoogleReady] = useState<boolean | null>(null);
   const [appleReady, setAppleReady] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const desktop = useDesktop();
 
   useEffect(() => {
     void isGoogleEnabled().then(setGoogleReady);
@@ -37,6 +42,29 @@ export default function Welcome() {
     // simply absent there rather than present and dead.
     void isAppleAvailable().then(setAppleReady);
   }, []);
+
+  /**
+   * Into the app with no account at all.
+   *
+   * There is no navigation here on purpose: an anonymous sign-in raises SIGNED_IN with no
+   * profile row behind it, which is exactly the signal the routing gate already reads as
+   * "brand new account, go to the setup questions". Architecture rule 6 carries a guest
+   * for free, the same way it carries Apple.
+   *
+   * Guarded against a second tap because each one would mint a second anonymous user, and
+   * the first would be left behind holding the session this one replaces.
+   */
+  async function onGuest() {
+    if (starting) return;
+    setNotice(null);
+    setStarting(true);
+    try {
+      await continueAsGuest();
+    } catch (e) {
+      setNotice(humanError(e, 'Could not start. Check your connection and try again.'));
+      setStarting(false);
+    }
+  }
 
   async function onGoogle() {
     if (googleReady === false) {
@@ -61,6 +89,17 @@ export default function Welcome() {
       if (e instanceof AppleSignInCancelled) return;
       setNotice(humanError(e, 'Apple sign-in failed. Try again.'));
     }
+  }
+
+  if (desktop) {
+    return (
+      <Landing
+        onSignup={() => router.push({ pathname: '/email', params: { mode: 'signup' } })}
+        onLogin={() => router.push({ pathname: '/email', params: { mode: 'login' } })}
+        onGoogle={onGoogle}
+        notice={notice}
+      />
+    );
   }
 
   return (
@@ -133,6 +172,26 @@ export default function Welcome() {
             </Pressable>
           ) : null}
 
+          {/*
+            The way in with no account at all — App Store guideline 5.1.1(v), which rejected
+            build 1.0.0 (3) because every route off this screen asked for an email address
+            first. Adam's call on both the colour and the position: white, under the two
+            providers, so it reads as its own way in rather than a third provider.
+          */}
+          <Pressable
+            onPress={() => void onGuest()}
+            disabled={starting}
+            accessibilityRole="button"
+            accessibilityLabel="Continue as guest"
+            style={({ pressed }) => [
+              styles.pill,
+              styles.guest,
+              (pressed || starting) && styles.pressed,
+            ]}
+          >
+            <Text style={styles.guestLabel}>{starting ? 'Starting' : 'Continue as guest'}</Text>
+          </Pressable>
+
           <Pressable
             onPress={() => router.push({ pathname: '/email', params: { mode: 'login' } })}
             accessibilityRole="button"
@@ -166,7 +225,12 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   notice: { color: '#F0C9A0', fontSize: 13, textAlign: 'center', marginTop: 16 },
-  actions: { alignSelf: 'stretch', marginTop: 40, gap: 12 },
+  // Sits with the button it belongs to rather than floating in the gap: the stack's own
+  // 12pt gap is above it, so it is pulled up to 4 and given the gap back underneath.
+  guest: { backgroundColor: '#FFFFFF' },
+  guestLabel: { color: '#000000', fontSize: 16, fontWeight: '700' },
+  // Capped for a browser between phone width and the desktop layout; every phone is narrower.
+  actions: { width: '100%', maxWidth: 480, marginTop: 40, gap: 12 },
   pill: { height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
   // Absolutely placed so the label stays optically centred across all three buttons,
   // whether or not the button carries a mark.

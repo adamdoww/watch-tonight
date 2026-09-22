@@ -1,7 +1,7 @@
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,8 +25,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { desktopGutter, useDesktop } from '@/lib/desktop';
 import { useAuth } from '@/lib/auth';
 import { humanError } from '@/lib/errors';
+import { beginConversion } from '@/lib/guest';
 import {
   libraryMovies,
   markWatched,
@@ -95,10 +97,11 @@ type SheetState =
   | null;
 
 export default function Library() {
+  const desktop = useDesktop();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { session } = useAuth();
+  const { session, isGuest } = useAuth();
   const userId = session?.user.id ?? null;
 
   const [movies, setMovies] = useState<LibraryMovie[] | null>(null);
@@ -197,8 +200,13 @@ export default function Library() {
     return filter === 'all' ? rows : rows.filter((m) => m.state === filter);
   }, [searching, term, scope, movies, results, filter]);
 
-  const posterWidth = (width - PAGE * 2 - GUTTER * 2) / 3;
-  const headerHeight = insets.top + 6 + TITLE_ROW + 8 + CHIP_ROW + 12;
+  // Desktop: six across in the app's content column, rather than three stretched posters.
+  const cols = desktop ? DESK_COLS : 3;
+  const page = desktop ? desktopGutter(width) : PAGE;
+  const gap = desktop ? DESK_GUTTER : GUTTER;
+  const posterWidth = (width - page * 2 - gap * (cols - 1)) / cols;
+  const headerTop = desktop ? DESK_HEADER_TOP : insets.top + 6;
+  const headerHeight = headerTop + TITLE_ROW + 8 + CHIP_ROW + 12;
 
   function closeSearch() {
     setSearching(false);
@@ -280,16 +288,19 @@ export default function Library() {
       <StatusBar style="light" />
 
       <FlatList
+        // FlatList cannot change numColumns in place; crossing the breakpoint remounts it.
+        key={cols}
         data={shown}
         keyExtractor={(m) => m.id}
-        numColumns={3}
-        columnWrapperStyle={styles.row}
+        numColumns={cols}
+        columnWrapperStyle={desktop ? desk.row : styles.row}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
-          paddingTop: headerHeight + 10,
-          paddingHorizontal: PAGE,
-          paddingBottom: insets.bottom + TAB_CLEARANCE,
+          paddingTop: headerHeight + (desktop ? 24 : 10),
+          paddingHorizontal: page,
+          // No tab pill to clear on desktop, only air at the foot of the grid.
+          paddingBottom: desktop ? 64 : insets.bottom + TAB_CLEARANCE,
         }}
         renderItem={({ item }) => {
           const held = 'state' in item ? item.state : states.get(item.id);
@@ -332,6 +343,7 @@ export default function Library() {
             error={error}
             filter={filter}
             width={posterWidth}
+            guest={isGuest}
           />
         }
       />
@@ -340,10 +352,14 @@ export default function Library() {
         Absolute rather than a list header, so posters pass under it rather than stopping
         at it — the one thing that makes the grid feel like it owns the whole screen.
       */}
-      <BlurView intensity={40} tint="dark" style={[styles.header, { paddingTop: insets.top + 6 }]}>
+      <BlurView
+        intensity={40}
+        tint="dark"
+        style={[styles.header, { paddingTop: headerTop, paddingHorizontal: page }]}
+      >
         {searching ? (
-          <View style={styles.titleRow}>
-            <View style={styles.field}>
+          <View style={[styles.titleRow, desktop && desk.searchRow]}>
+            <View style={[styles.field, desktop && desk.field]}>
               <SearchIcon size={17} color="rgba(255,255,255,0.45)" />
               <TextInput
                 ref={field}
@@ -379,16 +395,23 @@ export default function Library() {
           </View>
         ) : (
           <View style={styles.titleRow}>
-            <Text style={styles.title}>Library</Text>
-            <Pressable
-              onPress={() => setSearching(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Search"
-              hitSlop={12}
-              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-            >
-              <SearchIcon size={22} color="#fff" />
-            </Pressable>
+            <Text style={[styles.title, desktop && desk.title]}>Library</Text>
+            {/*
+              No search for a guest. Every result in it leads to "add to your library",
+              which the policies refuse them — so offering it would be a screen whose
+              every outcome is an error. The empty shelf below does the asking instead.
+            */}
+            {isGuest ? null : (
+              <Pressable
+                onPress={() => setSearching(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Search"
+                hitSlop={12}
+                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+              >
+                <SearchIcon size={22} color="#fff" />
+              </Pressable>
+            )}
           </View>
         )}
 
@@ -460,7 +483,7 @@ function Chip({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityState={{ selected: active }}
+      aria-selected={active}
       accessibilityLabel={label}
       style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
     >
@@ -636,6 +659,7 @@ function Sheet({
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+  const desktop = useDesktop();
 
   /*
    * Modal's own animationType="slide" travels the whole modal, dimmer included, so the
@@ -674,9 +698,125 @@ function Sheet({
   const panelStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: (1 - open.value) * panelHeight.value }],
   }));
+  // Desktop is a dialog in the middle of the screen, so it settles in place rather than
+  // travelling up from an edge it is not attached to.
+  const dialogStyle = useAnimatedStyle(() => ({
+    opacity: open.value,
+    transform: [{ translateY: (1 - open.value) * 16 }],
+  }));
 
   const movie = shown?.movie ?? null;
   const state = movie && 'state' in movie ? movie.state : null;
+
+  const content =
+    shown && movie ? (
+      <>
+        <View style={styles.sheetHead}>
+          <View style={styles.sheetPoster}>
+            {movie.posterUrl ? (
+              <Image
+                source={{ uri: movie.posterUrl }}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                accessible={false}
+              />
+            ) : null}
+          </View>
+          <View style={styles.sheetTitles}>
+            <Text style={styles.sheetTitle} numberOfLines={2}>
+              {movie.title}
+            </Text>
+            <Text style={styles.sheetMeta}>
+              {[movie.releaseYear, state && (state === 'pending' ? 'Pending' : 'Watched')]
+                .filter(Boolean)
+                .join('  ·  ')}
+            </Text>
+          </View>
+
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            hitSlop={10}
+            style={({ pressed }) => [styles.close, pressed && styles.actionPressed]}
+          >
+            <CloseIcon size={17} color="#fff" />
+          </Pressable>
+        </View>
+
+        {shown.kind === 'actions' ? (
+          <>
+            {/*
+              "Find a movie like this one" USED TO SIT HERE, for watched movies only,
+              with no onPress. It is gone rather than finished: Flow 2 needs the quiz
+              Edge Function to accept a similar-to request, a loading route and a picks
+              variant, and none of that is built or specced. A menu item that does
+              nothing is worse than an absent one — it is the first thing an App Store
+              reviewer taps.
+
+              To bring it back, restore a `state === 'watched'` branch here rendering
+              SparkleIcon + the label. `pickSimilar` in `src/quiz/pick.ts` and
+              `npm run quiz:similar` are the engine half, and they already work.
+
+              The spec's rule still holds when it returns: the movie-based quiz "runs
+              only on movies in watched state, not pending".
+            */}
+            {state === 'watched' ? null : (
+              <Pressable
+                onPress={onWatched}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
+              >
+                <CheckCircleIcon size={24} color="#fff" />
+                <Text style={styles.actionLabel}>Mark as watched</Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              onPress={onAskRemove}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
+            >
+              <MinusCircleIcon size={24} color="#fff" />
+              {/*
+                "Library" throughout, never "watched list" — the spec uses the latter
+                for this action but the app only ever shows the user one place, and
+                the confirm and the toast both call it the library.
+              */}
+              <Text style={styles.actionLabel}>Remove from library</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            {/* The head above names the movie, so the question does not repeat it. */}
+            <Text style={styles.prompt}>
+              {shown.kind === 'add'
+                ? 'Add this to your library?'
+                : 'Remove this from your library?'}
+            </Text>
+
+            <View style={styles.confirmRow}>
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.confirmCancel, pressed && styles.actionPressed]}
+              >
+                <Text style={styles.confirmCancelLabel}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                onPress={onConfirm}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.confirmGo, pressed && styles.actionPressed]}
+              >
+                <Text style={styles.confirmGoLabel}>
+                  {shown.kind === 'add' ? 'Add' : 'Remove'}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        )}
+      </>
+    ) : null;
 
   return (
     <Modal
@@ -691,117 +831,20 @@ function Sheet({
       </Animated.View>
 
       {shown && movie ? (
-        <Animated.View
-          onLayout={(e) => {
-            panelHeight.value = e.nativeEvent.layout.height;
-          }}
-          style={[styles.sheet, { paddingBottom: insets.bottom + 30 }, panelStyle]}
-        >
-          <View style={styles.sheetHead}>
-            <View style={styles.sheetPoster}>
-              {movie.posterUrl ? (
-                <Image
-                  source={{ uri: movie.posterUrl }}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  accessible={false}
-                />
-              ) : null}
-            </View>
-            <View style={styles.sheetTitles}>
-              <Text style={styles.sheetTitle} numberOfLines={2}>
-                {movie.title}
-              </Text>
-              <Text style={styles.sheetMeta}>
-                {[movie.releaseYear, state && (state === 'pending' ? 'Pending' : 'Watched')]
-                  .filter(Boolean)
-                  .join('  ·  ')}
-              </Text>
-            </View>
-
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              hitSlop={10}
-              style={({ pressed }) => [styles.close, pressed && styles.actionPressed]}
-            >
-              <CloseIcon size={17} color="#fff" />
-            </Pressable>
+        desktop ? (
+          <View style={desk.center} pointerEvents="box-none">
+            <Animated.View style={[desk.dialog, dialogStyle]}>{content}</Animated.View>
           </View>
-
-          {shown.kind === 'actions' ? (
-            <>
-              {/*
-                "Find a movie like this one" USED TO SIT HERE, for watched movies only,
-                with no onPress. It is gone rather than finished: Flow 2 needs the quiz
-                Edge Function to accept a similar-to request, a loading route and a picks
-                variant, and none of that is built or specced. A menu item that does
-                nothing is worse than an absent one — it is the first thing an App Store
-                reviewer taps.
-
-                To bring it back, restore a `state === 'watched'` branch here rendering
-                SparkleIcon + the label. `pickSimilar` in `src/quiz/pick.ts` and
-                `npm run quiz:similar` are the engine half, and they already work.
-
-                The spec's rule still holds when it returns: the movie-based quiz "runs
-                only on movies in watched state, not pending".
-              */}
-              {state === 'watched' ? null : (
-                <Pressable
-                  onPress={onWatched}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
-                >
-                  <CheckCircleIcon size={24} color="#fff" />
-                  <Text style={styles.actionLabel}>Mark as watched</Text>
-                </Pressable>
-              )}
-
-              <Pressable
-                onPress={onAskRemove}
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
-              >
-                <MinusCircleIcon size={24} color="#fff" />
-                {/*
-                  "Library" throughout, never "watched list" — the spec uses the latter
-                  for this action but the app only ever shows the user one place, and
-                  the confirm and the toast both call it the library.
-                */}
-                <Text style={styles.actionLabel}>Remove from library</Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              {/* The head above names the movie, so the question does not repeat it. */}
-              <Text style={styles.prompt}>
-                {shown.kind === 'add'
-                  ? 'Add this to your library?'
-                  : 'Remove this from your library?'}
-              </Text>
-
-              <View style={styles.confirmRow}>
-                <Pressable
-                  onPress={onClose}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.confirmCancel, pressed && styles.actionPressed]}
-                >
-                  <Text style={styles.confirmCancelLabel}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  onPress={onConfirm}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.confirmGo, pressed && styles.actionPressed]}
-                >
-                  <Text style={styles.confirmGoLabel}>
-                    {shown.kind === 'add' ? 'Add' : 'Remove'}
-                  </Text>
-                </Pressable>
-              </View>
-            </>
-          )}
-        </Animated.View>
+        ) : (
+          <Animated.View
+            onLayout={(e) => {
+              panelHeight.value = e.nativeEvent.layout.height;
+            }}
+            style={[styles.sheet, { paddingBottom: insets.bottom + 30 }, panelStyle]}
+          >
+            {content}
+          </Animated.View>
+        )
       ) : null}
     </Modal>
   );
@@ -815,6 +858,7 @@ function Empty({
   error,
   filter,
   width,
+  guest,
 }: {
   loading: boolean;
   searching: boolean;
@@ -823,6 +867,7 @@ function Empty({
   error: string | null;
   filter: Filter;
   width: number;
+  guest: boolean;
 }) {
   if (loading) {
     return (
@@ -892,16 +937,70 @@ function Empty({
           />
         ))}
       </View>
-      <View style={styles.emptyText}>
-        <Text style={styles.emptyLine}>No movies yet.</Text>
-        <Text style={styles.emptyHint}>Movies you add or watch show up here.</Text>
-      </View>
+      {/*
+        A guest's shelf is empty for a different reason, so it says a different thing. The
+        ghost posters stay: the shape of what is missing is the same either way, and it is
+        the only part of this screen that can mean anything before there is content on it.
+      */}
+      {guest ? (
+        <View style={styles.emptyText}>
+          <Text style={styles.emptyLine}>Keep what you watch.</Text>
+          <Text style={styles.emptyHint}>
+            An account remembers the movies you pick, so the app stops suggesting them.
+          </Text>
+          <GuestCta />
+        </View>
+      ) : (
+        <View style={styles.emptyText}>
+          <Text style={styles.emptyLine}>No movies yet.</Text>
+          <Text style={styles.emptyHint}>Movies you add or watch show up here.</Text>
+        </View>
+      )}
     </View>
+  );
+}
+
+/**
+ * The way out of an empty guest shelf.
+ *
+ * It goes through `beginConversion` like every other route to an account, so the country
+ * and services they chose as a guest travel with them — see `lib/guest.tsx`.
+ */
+function GuestCta() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { session } = useAuth();
+
+  return (
+    <Pressable
+      onPress={() => {
+        const user = session?.user;
+        void (async () => {
+          if (user) await beginConversion(user, pathname);
+          router.push('/email');
+        })();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel="Create account"
+      style={({ pressed }) => [styles.guestCta, pressed && styles.pressed]}
+    >
+      <Text style={styles.guestCtaLabel}>Create account</Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ground },
+  guestCta: {
+    marginTop: 18,
+    height: 50,
+    paddingHorizontal: 26,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: brand.primary,
+  },
+  guestCtaLabel: { color: brand.onPrimary, fontSize: 16, fontWeight: '700' },
 
   header: {
     position: 'absolute',
@@ -1098,4 +1197,35 @@ const styles = StyleSheet.create({
   },
 
   pressed: { opacity: 0.7 },
+});
+
+const DESK_COLS = 6;
+const DESK_GUTTER = 18;
+const DESK_HEADER_TOP = 28;
+
+const desk = StyleSheet.create({
+  row: { gap: DESK_GUTTER, marginBottom: 24 },
+  title: { fontSize: 34, letterSpacing: -0.8 },
+  // Search sits at the left with Cancel beside it, not stretched across the whole column.
+  searchRow: { justifyContent: 'flex-start', gap: 16 },
+  // Longhands, not `flex: 0`: the phone style's `flex: 1` leaves a 0% basis on web that
+  // `flex: 0` does not clear, and the field collapsed to a sliver under its own Cancel.
+  field: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', width: 440 },
+  center: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dialog: {
+    width: 440,
+    backgroundColor: '#1A1A1A',
+    borderRadius: 18,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 20,
+  },
 });
