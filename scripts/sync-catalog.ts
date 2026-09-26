@@ -63,27 +63,70 @@ async function run(script: string, args: string[]): Promise<string> {
 }
 
 /**
- * Enrichment, scoring, series links and synopses for exactly the ids just written.
+ * Every movie in the catalog still missing its AI half, this run's arrivals first.
+ *
+ * ⚠ THIS IS WHAT MAKES A BIG NIGHT HARMLESS. The cap used to be applied to every id the run
+ * touched, finished or not, so a night of mostly 'updated' churn spent the cap on movies
+ * that were already done. Worse, an over-cap run was marked partial, `from` never advanced,
+ * and the next night re-read the same window and hit the same wall — 2026-09-26 would have
+ * looped until the 31-day limit refused the sync outright. Now the cap counts real work,
+ * and whatever is over it is picked up by the next run, whichever country that is.
+ *
+ * Catalog-wide rather than this run's ids only, so a backlog from ANY earlier night — a
+ * failed step, an over-cap night, a `--no-finish` test — drains on its own.
+ */
+async function outstanding(touched: Set<string>): Promise<string[]> {
+  const all: string[] = [];
+  // Paged with a unique order: `range()` without one repeats and skips rows.
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db
+      .from('movie')
+      .select('id')
+      .or('fx_at.is.null,enriched_at.is.null')
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw new Error(`reading unfinished movies: ${error.message}`);
+    all.push(...(data ?? []).map((r) => r.id as string));
+    if ((data?.length ?? 0) < 1000) break;
+  }
+  return [...all.filter((id) => touched.has(id)), ...all.filter((id) => !touched.has(id))];
+}
+
+type Finished = { failed: string[]; done: number; left: number };
+
+/**
+ * Enrichment, scoring, series links and synopses for every movie still missing them.
  *
  * FAIL SOFT, ONE STEP AT A TIME. A failure in any step is reported and the next one still
  * runs: a movie with scores but no synopsis is far better off than one with neither, and
  * the catalog rows themselves are already safely written by this point. Returns the steps
- * that failed so the caller can mark the run partial and alert.
+ * that failed so the caller can alert.
+ *
+ * Going over the cap is NOT a failure: the remainder is still unfinished tomorrow, and
+ * `outstanding()` will hand it to the next run.
  */
-async function finish(ids: string[], cap: number): Promise<string[]> {
+async function finish(touched: Set<string>, cap: number): Promise<Finished> {
   const failed: string[] = [];
+  let ids: string[];
+  try {
+    ids = await outstanding(touched);
+  } catch (e) {
+    console.log(`\n  finishing FAILED — ${(e as Error).message}`);
+    return { failed: ['reading unfinished movies'], done: 0, left: 0 };
+  }
   if (ids.length === 0) {
     console.log('\n  nothing new to finish');
-    return failed;
+    return { failed, done: 0, left: 0 };
   }
 
-  // Bounded on purpose. ~20 movies a day is the normal shape; a service catalog being
-  // re-listed could hand this thousands, and an unbounded run would spend 25x the usual
-  // amount without anyone choosing to. The overflow is NAMED rather than silently dropped.
+  // Bounded on purpose. ~20 movies a day is the normal shape and a churn night measured
+  // ~350 across both countries; a service catalog being re-listed could hand this
+  // thousands, and an unbounded run would spend that without anyone choosing to.
+  // 500 is ~$0.65 at the measured ~$0.0013 a movie.
   const work = ids.slice(0, cap);
-  const over = ids.length - work.length;
+  const left = ids.length - work.length;
 
-  console.log(`\n  finishing ${work.length} movie ids${over > 0 ? ` (${over} over the cap of ${cap})` : ''}`);
+  console.log(`\n  finishing ${work.length} movies${left > 0 ? ` (${left} over the cap of ${cap}, left for the next run)` : ''}`);
   const joined = work.join(',');
 
   for (const step of FINISHING) {
@@ -113,20 +156,15 @@ async function finish(ids: string[], cap: number): Promise<string[]> {
     fs.rmSync(tmp, { force: true });
   }
 
-  if (over > 0) {
-    failed.push(`${over} movies over the cap`);
-    console.log(`\n  ⚠ ${over} movies were NOT finished. To do them by hand:`);
-    console.log(`     npm run catalog:effects   # picks up anything with fx_at null`);
-  }
-  return failed;
+  return { failed, done: work.length, left };
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const country = (args.country ?? SUPPORTED_COUNTRIES[0]).toUpperCase();
   const maxRequests = Number(args['max-requests'] ?? 100);
-  // The ceiling on how many arrivals one run will pay to finish. ~20/day is normal.
-  const maxFinish = Number(args['max-finish'] ?? 200);
+  // The ceiling on how many movies one run will pay to finish. ~20/day is normal.
+  const maxFinish = Number(args['max-finish'] ?? 500);
   // For exercising the catalog half alone, without spending anything on the AI half.
   const noFinish = Boolean(args['no-finish']);
   /*
@@ -272,13 +310,18 @@ async function main() {
 
   // Runs even after a failure: the catalog rows are already written, and an unfinished
   // movie is not merely incomplete, it is permanently invisible to every quiz.
-  const finishFailures = noFinish ? [] : await finish([...touched], maxFinish);
-  if (finishFailures.length > 0) {
-    if (status === 'success') status = 'partial';
-    errorMsg = [errorMsg, `finishing incomplete: ${finishFailures.join(', ')}`]
-      .filter(Boolean)
-      .join(' · ');
-  }
+  const finished = noFinish ? null : await finish(touched, maxFinish);
+  /*
+   * ⚠ A FINISHING FAILURE DOES NOT TOUCH `status`. `status` answers one question — did the
+   * catalog half cover the whole window — because the next run's `from` is read off the
+   * last 'success'. Holding `from` back for an AI failure re-reads a window that was
+   * already fully written, spending requests to learn nothing: `outstanding()` picks the
+   * unfinished movies up next time regardless. It is still recorded, alerted and exits 1.
+   */
+  const finishError = finished && finished.failed.length > 0
+    ? `finishing incomplete: ${finished.failed.join(', ')}`
+    : null;
+  errorMsg = [errorMsg, finishError].filter(Boolean).join(' · ') || null;
 
   await db
     .from('sync_run')
@@ -301,21 +344,21 @@ async function main() {
   Movies upserted      ${movies}
   Availability rows    ${availability}
   Availability removed ${deleted}
-  Movies finished      ${noFinish ? 'skipped (--no-finish)' : Math.min(touched.size, maxFinish)}
+  Movies finished      ${finished ? `${finished.done}${finished.left > 0 ? ` (${finished.left} left for the next run)` : ''}` : 'skipped (--no-finish)'}
   Monthly quota        ${sa.quota ? `${sa.quota.used}/${sa.quota.granted} used, resets ${sa.quota.reset.slice(0, 10)}` : 'unknown'}
 ──────────────────────────────────────────────
 `);
 
-  if (status !== 'success') {
+  if (status !== 'success' || finishError) {
     await alertOperator(
-      `Watch Tonight sync ${status}: ${country}`,
+      `Watch Tonight sync ${status === 'success' ? 'scoring incomplete' : status}: ${country}`,
       [
-        `The nightly catalog sync for ${country} finished with status "${status}".`,
+        `The nightly catalog sync for ${country} finished with status "${status}"${finishError ? ', and scoring did not complete' : ''}.`,
         '',
         `  requests used   ${sa.requestCount} of ${maxRequests}`,
         `  movies upserted ${movies}`,
         `  availability    +${availability} / -${deleted}`,
-        `  ids to finish   ${touched.size}`,
+        `  movies finished ${finished ? finished.done : 'skipped'}`,
         `  monthly quota   ${sa.quota ? `${sa.quota.used}/${sa.quota.granted}` : 'unknown'}`,
         '',
         errorMsg ? `Reason: ${errorMsg}` : 'No error recorded — check the sync_run row.',
